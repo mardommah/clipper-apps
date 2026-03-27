@@ -4,8 +4,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    ports:
-      - "${APP_PORT:-8087}:3000"
+    expose:
+      - "3000"
     environment:
       - REDIS_URL=redis://redis:6379
       - CLIPS_DIR=/data/clips
@@ -15,6 +15,9 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    networks:
+      - dokploy-network
+      - default
     restart: unless-stopped
 
   # --- Video Processing Worker ---
@@ -50,6 +53,10 @@ services:
       timeout: 3s
       retries: 5
     restart: unless-stopped
+
+networks:
+  dokploy-network:
+    external: true
 
 volumes:
   redis_data:
