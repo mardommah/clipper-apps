@@ -1,0 +1,219 @@
+export type SubtitleStyle = "classic" | "boxed" | "karaoke" | "popup" | "outline";
+
+export interface SubtitleStyleConfig {
+  name: string;
+  description: string;
+  preview: {
+    fontSize: string;
+    fontWeight: string;
+    color: string;
+    background: string;
+    textShadow: string;
+    padding: string;
+    borderRadius: string;
+    textTransform: string;
+    letterSpacing: string;
+  };
+  // ASS style string for ffmpeg
+  assStyle: (opts: { isShorts: boolean }) => string;
+}
+
+export const SUBTITLE_STYLES: Record<SubtitleStyle, SubtitleStyleConfig> = {
+  classic: {
+    name: "Classic",
+    description: "Standard bottom subtitle",
+    preview: {
+      fontSize: "1rem",
+      fontWeight: "400",
+      color: "#ffffff",
+      background: "transparent",
+      textShadow:
+        "1px 1px 2px #000, -1px -1px 2px #000, 1px -1px 2px #000, -1px 1px 2px #000",
+      padding: "4px 8px",
+      borderRadius: "0",
+      textTransform: "none",
+      letterSpacing: "normal",
+    },
+    assStyle: ({ isShorts }) => {
+      const fs = isShorts ? 28 : 22;
+      const mv = isShorts ? 80 : 40;
+      return `FontSize=${fs},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,MarginV=${mv},Alignment=2,FontName=Arial`;
+    },
+  },
+
+  boxed: {
+    name: "Boxed",
+    description: "Text with colored background box",
+    preview: {
+      fontSize: "1rem",
+      fontWeight: "700",
+      color: "#ffffff",
+      background: "rgba(0, 0, 0, 0.75)",
+      textShadow: "none",
+      padding: "6px 16px",
+      borderRadius: "8px",
+      textTransform: "none",
+      letterSpacing: "normal",
+    },
+    assStyle: ({ isShorts }) => {
+      const fs = isShorts ? 30 : 24;
+      const mv = isShorts ? 80 : 40;
+      // BorderStyle=3 = opaque box
+      return `FontSize=${fs},PrimaryColour=&H00FFFFFF,BackColour=&H80000000,BorderStyle=3,Outline=0,Shadow=0,MarginV=${mv},Alignment=2,FontName=Arial,Bold=1`;
+    },
+  },
+
+  karaoke: {
+    name: "Karaoke",
+    description: "Word-by-word highlight like TikTok",
+    preview: {
+      fontSize: "1.25rem",
+      fontWeight: "900",
+      color: "#FFD700",
+      background: "transparent",
+      textShadow:
+        "2px 2px 4px rgba(0,0,0,0.8), 0 0 10px rgba(255,215,0,0.3)",
+      padding: "4px 8px",
+      borderRadius: "0",
+      textTransform: "uppercase",
+      letterSpacing: "0.05em",
+    },
+    assStyle: ({ isShorts }) => {
+      const fs = isShorts ? 34 : 26;
+      const mv = isShorts ? 100 : 50;
+      return `FontSize=${fs},PrimaryColour=&H0000D7FF,SecondaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=3,Shadow=2,MarginV=${mv},Alignment=2,FontName=Impact,Bold=1`;
+    },
+  },
+
+  popup: {
+    name: "Pop-up",
+    description: "Large centered word pop-up",
+    preview: {
+      fontSize: "1.75rem",
+      fontWeight: "900",
+      color: "#ffffff",
+      background: "transparent",
+      textShadow:
+        "3px 3px 0px #000, -1px -1px 0px #000, 1px -1px 0px #000, -1px 1px 0px #000",
+      padding: "4px 8px",
+      borderRadius: "0",
+      textTransform: "uppercase",
+      letterSpacing: "0.1em",
+    },
+    assStyle: ({ isShorts }) => {
+      const fs = isShorts ? 42 : 32;
+      // Alignment=5 = center middle
+      return `FontSize=${fs},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=3,Shadow=3,MarginV=0,Alignment=5,FontName=Impact,Bold=1`;
+    },
+  },
+
+  outline: {
+    name: "Neon Outline",
+    description: "Glowing neon outline effect",
+    preview: {
+      fontSize: "1.25rem",
+      fontWeight: "800",
+      color: "#00ff88",
+      background: "transparent",
+      textShadow:
+        "0 0 5px #00ff88, 0 0 10px #00ff88, 0 0 20px #00aa55, 2px 2px 4px rgba(0,0,0,0.8)",
+      padding: "4px 8px",
+      borderRadius: "0",
+      textTransform: "none",
+      letterSpacing: "0.02em",
+    },
+    assStyle: ({ isShorts }) => {
+      const fs = isShorts ? 32 : 24;
+      const mv = isShorts ? 80 : 40;
+      // Green neon: PrimaryColour in &HAABBGGRR format
+      return `FontSize=${fs},PrimaryColour=&H0088FF00,OutlineColour=&H0055AA00,Outline=3,Shadow=2,MarginV=${mv},Alignment=2,FontName=Arial,Bold=1`;
+    },
+  },
+};
+
+/**
+ * Convert SRT content to ASS format with the specified style.
+ */
+export function srtToAss(
+  srtContent: string,
+  style: SubtitleStyle,
+  isShorts: boolean
+): string {
+  const config = SUBTITLE_STYLES[style];
+  const assStyleStr = config.assStyle({ isShorts });
+
+  const resX = isShorts ? 1080 : 1920;
+  const resY = isShorts ? 1920 : 1080;
+
+  let ass = `[Script Info]
+Title: Clip Subtitles
+ScriptType: v4.00+
+PlayResX: ${resX}
+PlayResY: ${resY}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,${parseAssStyle(assStyleStr, isShorts)}
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+`;
+
+  // Parse SRT blocks
+  const blocks = srtContent.trim().split(/\n\n+/);
+
+  for (const block of blocks) {
+    const lines = block.split("\n");
+    const timeLine = lines.find((l) => l.includes("-->"));
+    if (!timeLine) continue;
+
+    const [startStr, endStr] = timeLine.split("-->");
+    const startAss = srtTimeToAss(startStr.trim());
+    const endAss = srtTimeToAss(endStr.trim());
+
+    const textLines = lines.slice(lines.indexOf(timeLine) + 1);
+    const text = textLines.join("\\N");
+
+    ass += `Dialogue: 0,${startAss},${endAss},Default,,0,0,0,,${text}\n`;
+  }
+
+  return ass;
+}
+
+function parseAssStyle(styleStr: string, isShorts: boolean): string {
+  const params: Record<string, string> = {};
+  for (const part of styleStr.split(",")) {
+    const [key, val] = part.split("=");
+    params[key.trim()] = val.trim();
+  }
+
+  const fontName = params["FontName"] || "Arial";
+  const fontSize = params["FontSize"] || (isShorts ? "28" : "22");
+  const primary = params["PrimaryColour"] || "&H00FFFFFF";
+  const secondary = params["SecondaryColour"] || "&H00FFFFFF";
+  const outline = params["OutlineColour"] || "&H00000000";
+  const back = params["BackColour"] || "&H80000000";
+  const bold = params["Bold"] || "0";
+  const borderStyle = params["BorderStyle"] || "1";
+  const outlineSize = params["Outline"] || "2";
+  const shadow = params["Shadow"] || "1";
+  const alignment = params["Alignment"] || "2";
+  const marginV = params["MarginV"] || "40";
+
+  return `${fontName},${fontSize},${primary},${secondary},${outline},${back},${bold},0,0,0,100,100,0,0,${borderStyle},${outlineSize},${shadow},${alignment},20,20,${marginV},1`;
+}
+
+function srtTimeToAss(srtTime: string): string {
+  // SRT: 00:01:23,456 -> ASS: 0:01:23.46
+  const match = srtTime.match(/(\d+):(\d+):(\d+)[,.](\d+)/);
+  if (!match) return "0:00:00.00";
+
+  const h = parseInt(match[1]);
+  const m = match[2];
+  const s = match[3];
+  const ms = match[4].padEnd(3, "0").slice(0, 2); // ASS uses centiseconds
+
+  return `${h}:${m}:${s}.${ms}`;
+}

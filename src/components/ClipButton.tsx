@@ -1,57 +1,129 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useCallback } from "react";
 import { formatTime } from "@/lib/youtube";
+import type { SubtitleStyle } from "@/lib/subtitle-styles";
+import type { VideoFormat, SubtitleOption } from "./FormatSelector";
 
 interface ClipButtonProps {
   videoId: string;
   startTime: number;
   endTime: number;
+  format: VideoFormat;
+  subtitleLang: SubtitleOption;
+  subtitleStyle: SubtitleStyle;
 }
 
 type ClipStatus = "idle" | "processing" | "done" | "error";
 
-export default function ClipButton({ videoId, startTime, endTime }: ClipButtonProps) {
+export default function ClipButton({
+  videoId,
+  startTime,
+  endTime,
+  format,
+  subtitleLang,
+  subtitleStyle,
+}: ClipButtonProps) {
   const [status, setStatus] = useState<ClipStatus>("idle");
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopPolling = useCallback(() => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  }, []);
+
+  const triggerDownload = (blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const suffix = format === "shorts" ? "_shorts" : "";
+    a.download = `clip_${videoId}_${Math.floor(startTime)}-${Math.floor(endTime)}${suffix}.mp4`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const handleClip = async () => {
     setStatus("processing");
-    setProgress("Starting clip process...");
+    setProgress("Submitting clip request...");
     setError("");
+    stopPolling();
 
     try {
       const res = await fetch("/api/clip", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ videoId, startTime, endTime }),
+        body: JSON.stringify({ videoId, startTime, endTime, format, subtitleLang, subtitleStyle }),
       });
 
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Failed to clip video");
+      const contentType = res.headers.get("content-type") || "";
+
+      // Direct mode: API returns the video file directly
+      if (contentType.includes("video/")) {
+        setProgress("Downloading clip...");
+        const blob = await res.blob();
+        triggerDownload(blob);
+        setStatus("done");
+        setProgress("Clip downloaded!");
+        return;
       }
 
-      setProgress("Downloading clip...");
+      // Queue mode: API returns job info, poll for status
+      const data = await res.json();
 
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `clip_${videoId}_${Math.floor(startTime)}-${Math.floor(endTime)}.mp4`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to submit clip job");
+      }
 
-      setStatus("done");
-      setProgress("Clip downloaded!");
+      if (data.mode === "queue" && data.jobId) {
+        setProgress("Queued for processing...");
+
+        pollRef.current = setInterval(async () => {
+          try {
+            const statusRes = await fetch(`/api/job?id=${data.jobId}`);
+            if (!statusRes.ok) return;
+
+            const job = await statusRes.json();
+            setProgress(job.progress || "Processing...");
+
+            if (job.status === "done" && job.outputPath) {
+              stopPolling();
+
+              const downloadUrl = `/clips/${job.outputPath}`;
+              const a = document.createElement("a");
+              a.href = downloadUrl;
+              const suffix = format === "shorts" ? "_shorts" : "";
+              a.download = `clip_${videoId}_${Math.floor(startTime)}-${Math.floor(endTime)}${suffix}.mp4`;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+
+              setStatus("done");
+              setProgress("Clip downloaded!");
+            } else if (job.status === "error") {
+              stopPolling();
+              setStatus("error");
+              setError(job.error || "Processing failed");
+            }
+          } catch {
+            // Polling error, will retry
+          }
+        }, 2000);
+      }
     } catch (err) {
+      stopPolling();
       setStatus("error");
       setError(err instanceof Error ? err.message : "Unknown error");
     }
   };
+
+  const formatLabel = format === "shorts" ? "Shorts" : "Landscape";
+  const subLabel = subtitleLang !== "none" ? " + Subs" : "";
 
   return (
     <div className="space-y-3">
@@ -69,7 +141,7 @@ export default function ClipButton({ videoId, startTime, endTime }: ClipButtonPr
             Processing...
           </span>
         ) : (
-          `Clip & Download (${formatTime(startTime)} - ${formatTime(endTime)})`
+          `Clip ${formatLabel}${subLabel} (${formatTime(startTime)} - ${formatTime(endTime)})`
         )}
       </button>
 
