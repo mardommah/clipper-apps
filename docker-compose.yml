@@ -3,7 +3,7 @@ services:
   nginx:
     image: nginx:alpine
     ports:
-      - "${APP_PORT:-80}:80"
+      - "${APP_PORT:-8087}:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - clips_data:/data/clips:ro
