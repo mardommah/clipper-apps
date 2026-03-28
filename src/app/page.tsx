@@ -80,10 +80,10 @@ export default function Home() {
   };
 
   return (
-    <main className="max-w-5xl mx-auto px-4 py-8">
+    <main className="max-w-5xl mx-auto px-3 sm:px-4 py-6 sm:py-8 pb-safe">
       {/* Header */}
-      <div className="text-center mb-8">
-        <h1 className="text-4xl font-bold mb-2">
+      <div className="text-center mb-6 sm:mb-8">
+        <h1 className="text-3xl sm:text-4xl font-bold mb-2">
           <span className="text-red-500">YouTube</span> Clipper
         </h1>
         <p className="text-gray-400">
@@ -92,16 +92,16 @@ export default function Home() {
       </div>
 
       {/* URL Input */}
-      <div className="bg-gray-900 rounded-2xl p-6 mb-6">
+      <div className="bg-gray-900 rounded-2xl p-4 sm:p-6 mb-6">
         <label className="block text-sm text-gray-400 mb-2">YouTube Video URL</label>
-        <div className="flex gap-3">
+        <div className="flex flex-col sm:flex-row gap-3">
           <input
             type="text"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleLoadVideo()}
             placeholder="https://www.youtube.com/watch?v=..."
-            className="flex-1 bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:border-blue-500 focus:outline-none transition-colors"
+            className="flex-1 bg-gray-800 border border-gray-700 rounded-xl px-4 py-3 text-white text-base placeholder-gray-500 focus:border-blue-500 focus:outline-none transition-colors"
           />
           <button
             onClick={handleLoadVideo}
@@ -123,7 +123,7 @@ export default function Home() {
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Player */}
-            <div className="lg:col-span-2 bg-gray-900 rounded-2xl p-6">
+            <div className="lg:col-span-2 bg-gray-900 rounded-2xl p-3 sm:p-6">
               <YouTubePlayer
                 videoId={videoId}
                 startTime={startTime}
@@ -134,7 +134,7 @@ export default function Home() {
             </div>
 
             {/* Moments / Chapters */}
-            <div className="bg-gray-900 rounded-2xl p-6">
+            <div className="bg-gray-900 rounded-2xl p-4 sm:p-6">
               <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
                 <svg className="w-5 h-5 text-yellow-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -160,7 +160,7 @@ export default function Home() {
 
           {/* Time Range Selector */}
           {duration > 0 && (
-            <div className="bg-gray-900 rounded-2xl p-6">
+            <div className="bg-gray-900 rounded-2xl p-4 sm:p-6">
               <h3 className="text-lg font-semibold mb-4">Select Clip Range</h3>
               <TimeRangeSelector
                 startTime={startTime}
@@ -175,7 +175,7 @@ export default function Home() {
 
           {/* Format & Subtitle Options */}
           {duration > 0 && (
-            <div className="bg-gray-900 rounded-2xl p-6">
+            <div className="bg-gray-900 rounded-2xl p-4 sm:p-6">
               <h3 className="text-lg font-semibold mb-4">Output Settings</h3>
               <FormatSelector
                 format={format}
@@ -191,7 +191,7 @@ export default function Home() {
 
           {/* Clip Button */}
           {duration > 0 && (
-            <div className="bg-gray-900 rounded-2xl p-6">
+            <div className="bg-gray-900 rounded-2xl p-4 sm:p-6">
               <ClipButton
                 videoId={videoId}
                 startTime={startTime}

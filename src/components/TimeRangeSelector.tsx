@@ -49,10 +49,10 @@ export default function TimeRangeSelector({
       </div>
 
       {/* Range sliders */}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm text-gray-400 mb-1">Start Time</label>
-          <div className="flex gap-2">
+          <div className="flex gap-2 items-center">
             <input
               type="text"
               value={formatTime(startTime)}
@@ -60,7 +60,7 @@ export default function TimeRangeSelector({
                 const t = parseTime(e.target.value);
                 if (t < endTime) onStartTimeChange(t);
               }}
-              className="w-24 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm font-mono focus:border-blue-500 focus:outline-none"
+              className="w-20 sm:w-24 bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono focus:border-blue-500 focus:outline-none"
               placeholder="0:00"
             />
             <input
@@ -73,13 +73,13 @@ export default function TimeRangeSelector({
                 const t = Number(e.target.value);
                 if (t < endTime) onStartTimeChange(t);
               }}
-              className="flex-1 accent-blue-500"
+              className="flex-1 accent-blue-500 h-8"
             />
           </div>
         </div>
         <div>
           <label className="block text-sm text-gray-400 mb-1">End Time</label>
-          <div className="flex gap-2">
+          <div className="flex gap-2 items-center">
             <input
               type="text"
               value={formatTime(endTime)}
@@ -87,7 +87,7 @@ export default function TimeRangeSelector({
                 const t = parseTime(e.target.value);
                 if (t > startTime && t <= duration) onEndTimeChange(t);
               }}
-              className="w-24 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-sm font-mono focus:border-blue-500 focus:outline-none"
+              className="w-20 sm:w-24 bg-gray-800 border border-gray-700 rounded px-2 py-2 text-sm font-mono focus:border-blue-500 focus:outline-none"
               placeholder="0:00"
             />
             <input
@@ -100,7 +100,7 @@ export default function TimeRangeSelector({
                 const t = Number(e.target.value);
                 if (t > startTime) onEndTimeChange(t);
               }}
-              className="flex-1 accent-blue-500"
+              className="flex-1 accent-blue-500 h-8"
             />
           </div>
         </div>

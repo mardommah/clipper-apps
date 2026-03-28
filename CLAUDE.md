@@ -26,6 +26,13 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
+## PWA
+- `public/manifest.json` - Web app manifest (installable on mobile)
+- `public/sw.js` - Service worker with stale-while-revalidate caching (skips /api/ and /clips/)
+- Icons generated from `public/icon.svg` (192, 512, apple-touch, favicon)
+- Layout uses Next.js `viewport` export + `appleWebApp` metadata
+- Mobile: safe area insets, 16px font on inputs (prevents iOS zoom), touch-friendly tap targets (44px min)
+
 ## Dev (local, tanpa Docker)
 Butuh yt-dlp + ffmpeg installed. Redis TIDAK diperlukan (direct mode).
 ```bash
