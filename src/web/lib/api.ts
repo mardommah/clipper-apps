@@ -1,6 +1,6 @@
 import type { CustomSubtitleConfig } from "$shared/subtitle-styles";
 import type { ViralMoment } from "$shared/transcript-analyzer";
-import type { ClipRequest, TrendingCategory, TrendingVideo, VideoInfo } from "$shared/types";
+import type { ClipRequest, JobView, TrendingCategory, TrendingVideo, VideoInfo } from "$shared/types";
 
 export type AiStatus =
   | { status: "pending" }
@@ -45,6 +45,15 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ config }),
     }),
+
+  /** One-shot job read. null only on a real 404 (expired); throws on anything else (server down, 5xx). */
+  job: async (id: string): Promise<JobView | null> => {
+    const res = await fetch(`/api/job?id=${encodeURIComponent(id)}`);
+    if (res.status === 401) location.reload();
+    if (res.status === 404 && res.headers.get("content-type")?.includes("json")) return null;
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    return res.json();
+  },
 
   createClip: (req: ClipRequest & { push?: PushSubscriptionJSON }) =>
     request<{ jobId: string }>("/api/clip", {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { clipUrl, shareClip, type ClipEntry } from "../lib/clips.svelte";
+  import { GONE, clipUrl, shareClip, type ClipEntry } from "../lib/clips.svelte";
   import Spinner from "./Spinner.svelte";
 
   let { clip, onback, onqueue }: { clip: ClipEntry; onback: () => void; onqueue: () => void } = $props();
@@ -54,7 +54,11 @@
   {:else if clip.status === "error"}
     <div class="card border-warn bg-warn-soft p-5">
       <p class="text-sm text-warn">{clip.error ?? "Processing failed."}</p>
-      <p class="mt-2 text-xs text-ink-2">Check the video link and clip range, then create a new clip.</p>
+      <p class="mt-2 text-xs text-ink-2">
+        {clip.error === GONE
+          ? "The server deleted this job: jobs and files expire 1 hour after creation. Open the video again and create the clip again."
+          : "Check the video link and clip range, then create a new clip."}
+      </p>
     </div>
     <button onclick={onqueue} class="btn btn-quiet mt-4 w-full">Back to editor</button>
   {:else}

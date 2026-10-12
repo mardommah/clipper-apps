@@ -116,35 +116,59 @@ async function clipFile(entry: ClipEntry): Promise<File> {
   return new File([blob], entry.filename, { type: blob.type || "video/mp4" });
 }
 
-function track(id: string) {
+export const GONE = "Job no longer exists on the server";
+const backoff = (attempt: number) => Math.min(30_000, 2_000 * 2 ** attempt);
+
+function apply(entry: ClipEntry, job: JobView) {
+  Object.assign(entry, { status: job.status, progress: job.progress, error: job.error, outputPath: job.outputPath });
+  persist();
+  if (isFinal(job)) finished(entry);
+}
+
+function track(id: string, attempt = 0) {
   if (streams.has(id)) return;
   const es = new EventSource(`/api/job/events?id=${encodeURIComponent(id)}`);
   streams.set(id, es);
 
   es.onmessage = (e) => {
+    attempt = 0; // the stream works again
     const entry = clips.find((c) => c.id === id);
     if (!entry) return es.close();
     const job: JobView = JSON.parse(e.data);
-    Object.assign(entry, { status: job.status, progress: job.progress, error: job.error, outputPath: job.outputPath });
-    persist();
     if (isFinal(job)) {
       es.close();
       streams.delete(id);
-      finished(entry);
     }
+    apply(entry, job);
   };
 
-  // EventSource retries transient drops itself; CLOSED means the server refused (404 = expired).
+  // EventSource retries plain drops itself, but gives up for good on ANY non-200: a 502 while the
+  // server restarts (the job is re-queued, not lost), a tunnel error page, an expired session.
+  // So ask once more before calling the job gone.
   es.onerror = () => {
     if (es.readyState !== EventSource.CLOSED) return;
     streams.delete(id);
-    const entry = clips.find((c) => c.id === id);
-    if (entry && !isFinal(entry)) {
-      entry.status = "error";
-      entry.error = "Job no longer exists on the server";
-      persist();
-    }
+    recheck(id, attempt);
   };
+}
+
+async function recheck(id: string, attempt: number) {
+  const entry = clips.find((c) => c.id === id);
+  if (!entry) return;
+  try {
+    const job = await api.job(id);
+    if (!job) {
+      Object.assign(entry, { status: "error", error: GONE });
+      persist();
+    } else if (isFinal(job)) {
+      apply(entry, job);
+    } else {
+      setTimeout(() => track(id, attempt + 1), attempt === 0 ? 0 : backoff(attempt));
+    }
+  } catch {
+    // Server unreachable for now (restart, tunnel hiccup): keep the entry and try later.
+    setTimeout(() => recheck(id, attempt + 1), backoff(attempt));
+  }
 }
 
 function finished(entry: ClipEntry) {
@@ -192,6 +216,10 @@ async function pushSubscription(): Promise<PushSubscriptionJSON | null> {
   }
 }
 
-// Resume tracking unfinished jobs from a previous page load.
-for (const c of clips) if (!isFinal(c)) track(c.id);
+// Resume tracking unfinished jobs from a previous page load. Entries marked gone by older builds
+// (which gave up on any dropped stream) get one more look: the job may well have finished.
+for (const c of clips) {
+  if (!isFinal(c)) track(c.id);
+  else if (c.error === GONE) recheck(c.id, 0);
+}
 persist();
