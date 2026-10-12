@@ -277,7 +277,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     const endAss = srtTimeToAss(endStr.trim());
 
     const textLines = lines.slice(lines.indexOf(timeLine) + 1);
-    const text = textLines.join("\\N");
+    // Captions come from the video uploader: drop "{...}" so they can't inject ASS override tags.
+    const text = textLines.map((l) => l.replace(/\{[^}]*\}/g, "").replace(/[{}]/g, "")).join("\\N");
     const uppercase = style === "karaoke" || style === "popup" || (style === "custom" && customConfig?.textTransform === "uppercase");
 
     ass += `Dialogue: 0,${startAss},${endAss},Default,,0,0,0,,${uppercase ? text.toUpperCase() : text}\n`;

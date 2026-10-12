@@ -1,3 +1,10 @@
+// Bun.spawn would hand children all of process.env, which includes every secret Bun loaded
+// from .env. yt-dlp/ffmpeg/OpenCV parse untrusted media, so they only get what they need.
+const CHILD_ENV_KEYS = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "XDG_CACHE_HOME", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"];
+const childEnv = Object.fromEntries(
+  CHILD_ENV_KEYS.flatMap((key) => (process.env[key] ? [[key, process.env[key]!]] : []))
+);
+
 /**
  * Run an external command (yt-dlp, ffmpeg) with an argv array — never a shell
  * string, so user input can't inject commands.
@@ -6,7 +13,7 @@ export async function run(
   cmd: string[],
   opts: { timeoutMs: number; cwd?: string }
 ): Promise<string> {
-  const proc = Bun.spawn(cmd, { cwd: opts.cwd, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(cmd, { cwd: opts.cwd, env: childEnv, stdout: "pipe", stderr: "pipe" });
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;

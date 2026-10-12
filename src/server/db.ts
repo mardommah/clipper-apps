@@ -1,9 +1,11 @@
-import { mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
 import { config } from "./config";
 
 mkdirSync(dirname(config.dbPath), { recursive: true });
+// Data dir holds sessions, emails, push subscriptions and clips: owner only, whatever the umask.
+chmodSync(dirname(config.dbPath), 0o700);
 
 export const db = new Database(config.dbPath, { create: true, strict: true });
 db.run("PRAGMA journal_mode = WAL");

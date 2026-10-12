@@ -7,7 +7,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=mardoket
-EnvironmentFile=/opt/clipper/.env
+# Only TUNNEL_TOKEN: cloudflared has no business holding the app's secrets.
+EnvironmentFile=/opt/clipper/.env.tunnel
 ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run
 Restart=on-failure
 RestartSec=5

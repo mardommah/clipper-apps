@@ -3,7 +3,11 @@ import { TRENDING_CATEGORIES, type TrendingCategory } from "$shared/types";
 
 // These values end up as yt-dlp/ffmpeg arguments and inside ASS files — keep them strict.
 export const videoId = z.string().regex(/^[A-Za-z0-9_-]{11}$/, "Invalid videoId");
-const lang = z.string().regex(/^[A-Za-z0-9-]{1,20}$/, "Invalid language");
+// yt-dlp treats "all" as every language: hundreds of machine translations -> YouTube 429 -> IP ban.
+const lang = z
+  .string()
+  .regex(/^[A-Za-z0-9-]{1,20}$/, "Invalid language")
+  .refine((l) => l.toLowerCase() !== "all", "Pick one subtitle language");
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 const customSubtitleConfig = z.object({

@@ -30,3 +30,9 @@ test("custom font size reaches preview and ASS export; old presets remain valid"
   expect(clipRequest.safeParse({ ...request, customSubtitleConfig: DEFAULT_CUSTOM_CONFIG }).success).toBe(true);
   expect(clipRequest.safeParse({ ...request, customSubtitleConfig: { ...custom, fontSize: 81 } }).success).toBe(false);
 });
+
+test("srtToAss strips ASS override tags from caption text", () => {
+  const srt = "1\n00:00:01,000 --> 00:00:02,000\n{\\fs500\\p1}big {\\pos(0,0)}text } {\n";
+  const dialogue = srtToAss(srt, "classic", false).split("\n").find((l) => l.startsWith("Dialogue:"));
+  expect(dialogue).toEndWith(",,big text  ");
+});

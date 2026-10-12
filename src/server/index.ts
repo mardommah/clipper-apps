@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { Hono, type Context } from "hono";
 import { serveStatic } from "hono/bun";
+import { secureHeaders } from "hono/secure-headers";
 import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import type { z } from "zod";
@@ -111,6 +112,9 @@ assertAuthConfig();
 // Order matters: /api/auth stays public, everything registered after the guards needs a session.
 // Static files (the app shell) stay public so the sign-in screen can load.
 const app = new Hono()
+  // nosniff, X-Frame-Options SAMEORIGIN (clickjacking), HSTS, COOP/CORP. The YouTube embed needs
+  // to see our origin as referrer, so not Hono's default no-referrer.
+  .use("*", secureHeaders({ referrerPolicy: "strict-origin-when-cross-origin" }))
   .route("/api/auth", authApi)
   .use("/api/*", requireAuth)
   .use("/clips/*", requireAuth)

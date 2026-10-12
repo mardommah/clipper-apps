@@ -19,6 +19,7 @@
 
 ## Key Patterns
 - **External commands only via `run()` (`src/server/run.ts`)**: argv array through `Bun.spawn`, never shell strings. Timeout kills process.
+  - Children get an env allowlist (`PATH`, `HOME`, locale, `TMPDIR`, `XDG_CACHE_HOME`, proxies), never `process.env`: Bun loads `.env` into it, and yt-dlp/ffmpeg/OpenCV parse untrusted media. Add a key there only if a tool truly needs it (tested in `run.test.ts`).
 - **All user input validated in `schema.ts`** before reaching yt-dlp/ffmpeg/ASS (videoId regex, lang regex, hex colors, font name charset).
 - SQLite tables (`db.ts`): `jobs`, `ai_moments`, `sessions`.
 - **Background jobs**: `POST /api/clip` returns `{jobId}` immediately; `jobs.ts` processes `CONCURRENCY` (default 1) at a time.
@@ -86,13 +87,21 @@
 - Order: `navigator.share({files})` when `navigator.canShare` accepts the file (this is what reaches WhatsApp/Instagram/TikTok on Android and iOS) -> `navigator.share({url})` -> clipboard copy of the URL. `AbortError` (user closed the sheet) is not an error.
 - Desktop browsers usually refuse file shares, so they land on the URL/clipboard path. The app never posts to an account itself, and the URL dies with the file after the 1 hour TTL. `/clips/*` needs a session, so a shared URL only opens for signed-in allowlisted accounts (file share is unaffected). Say that in the UI, do not imply direct posting.
 
+## Security hardening (2026-10-12)
+- `subtitleLang` rejects `all` (`schema.ts` `lang`): yt-dlp would fetch every machine translation -> 429 -> IP ban.
+- Caption text from YouTube is uploader-controlled: `srtToAss` strips `{...}` so it can't inject ASS override tags.
+- `secureHeaders()` on every response (nosniff, X-Frame-Options SAMEORIGIN, HSTS, COOP/CORP). Referrer-Policy is `strict-origin-when-cross-origin`, not Hono's `no-referrer`: the YouTube embed needs our origin. No CSP yet (YouTube iframe API + Google Fonts would need allowances).
+- `db.ts` chmods the data dir to 700 at startup (sessions, emails, push subscriptions, clips), whatever the deploy umask.
+- `clipper.service` is sandboxed (`ProtectSystem=strict`, `ReadWritePaths=/opt/clipper/data`, `ProtectHome=read-only`, `NoNewPrivileges`, `PrivateDevices`, `UMask=0077`, ...). `XDG_CACHE_HOME` points into data/ because home is read-only. No `MemoryDenyWriteExecute` (Bun JIT). Verified with `systemd-run --user`: yt-dlp, ffmpeg+fontconfig, OpenCV and outbound HTTPS work. PM2 deploys get none of this.
+- Open (not done): per-user limits (`/api/video-info` concurrency, AI `fresh` reruns), raw yt-dlp/ffmpeg stderr in client errors, jobs not bound to the user who created them (UUID only).
+
 ## Secrets
 - All config + secrets via env; Bun auto-loads `.env`. Only `.env.example` is tracked.
 - `YOUTUBE_API_KEY` (trending) in `.env` only; restrict it to YouTube Data API v3 in Google Cloud.
 - `SUMOPOD_API_KEY`, `CF_AI_TOKEN` (+ `CF_ACCOUNT_ID`) for AI in `.env` only. Never read `.env` while working — the server loads it.
 - `VAPID_PRIVATE_KEY` (Web Push) in `.env` only; `make vapid-keys` writes it without printing. Rotating it breaks existing subscriptions.
 - `GOOGLE_CLIENT_SECRET` in `.env` only. `GOOGLE_CLIENT_ID`, `PUBLIC_URL`, `ALLOWED_EMAILS` also in `.env`.
-- `TUNNEL_TOKEN` (Cloudflare Tunnel) lives in `.env` only; `clipper-tunnel.service` reads it via `EnvironmentFile`. No cloudflared config/credentials JSON in repo.
+- `TUNNEL_TOKEN` (Cloudflare Tunnel) lives in `.env.tunnel` (chmod 600, gitignored via `.env.*`), NOT `.env`: `clipper-tunnel.service` reads only that file, so cloudflared never holds app secrets and the app never holds the tunnel token. Bun does not auto-load `.env.tunnel`. `make check-env` fails if `TUNNEL_TOKEN` is still in `.env`. No cloudflared config/credentials JSON in repo.
 - `.gitignore` blocks `.env*` (except example), `*.pem`, `*.key`, `.cloudflared/`, `deploy/*.json`.
 
 ## Commands (Makefile)
@@ -101,12 +110,15 @@ make install      # bun install
 make dev          # API (bun --watch :3000) + Vite (proxies /api, /clips)
 make check        # svelte-check + tsc (TS pinned ~6: svelte-check lacks TS 7 support)
 make test         # bun test
-make compile      # dist/web + dist/clipper single binary
+make compile      # dist/web + dist/clipper single binary (--target=bun-linux-x64-baseline: i3-2120 has no AVX2)
+make check-env    # production .env sanity (sign-in keys, https PUBLIC_URL, no AUTH=off, TUNNEL_TOKEN only in .env.tunnel), never prints values; ENV_FILE= to test other files
 make vapid-keys   # Web Push keys → .env
 make service-install  # systemd: clipper + clipper-tunnel (edit User/paths in deploy/*.service first)
-make tunnel       # foreground tunnel using TUNNEL_TOKEN from .env
+make tunnel       # foreground tunnel using TUNNEL_TOKEN from .env.tunnel
 ```
 
 ## Perf notes (target PC)
 - i3-2120: libx264 `veryfast` default (`FFMPEG_PRESET`). One job at a time.
 - Frontend bundle ~29 KB gzip JS (was React/Next).
+- `make deploy-pm2` runs check-deps + check-env + check + test before compiling, so a bad .env never reaches a PM2 restart loop. `make clean` keeps `data/clipper.db` (sessions, queued jobs, paid-for AI cache).
+- `README.md` = user-facing setup/deploy doc; keep it in sync when env keys or make targets change.
