@@ -11,17 +11,26 @@ import { enqueue, getJob, initJobs, isFinal, watchJob } from "./jobs";
 import { pushPublicKey } from "./push";
 import { aiEnabled, aiMoments } from "./ai";
 import { getTrending, trendingEnabled } from "./trending";
-import { aiRequest, clipRequest, jobQuery, srtQuery, trendingQuery, videoQuery } from "./schema";
+import { aiRequest, clipRequest, customSubtitleConfig, jobQuery, srtQuery, subtitleStyleBody, trendingQuery, videoQuery } from "./schema";
 import { getVideoInfo, readCachedSrt } from "./video-info";
 import { clipThumbnail } from "./clip";
 import { autoFrameAvailable } from "./autoframe";
-import { assertAuthConfig, authApi, requireAuth } from "./auth";
+import { accountKey, assertAuthConfig, authApi, requireAuth } from "./auth";
+import { db } from "./db";
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : "Unknown error");
 
 // Report the first validation issue as { error } — same shape as every other API error.
 const onInvalid = (result: { success: true } | { success: false; error: z.core.$ZodError }, c: Context) => {
   if (!result.success) return c.json({ error: result.error.issues[0]?.message ?? "Invalid request" }, 400);
+};
+
+const settings = {
+  get: db.query<{ config: string }, { email: string }>("SELECT custom_subtitle AS config FROM user_settings WHERE email = $email"),
+  put: db.query(
+    `INSERT INTO user_settings (email, custom_subtitle, updated_at) VALUES ($email, $config, $now)
+     ON CONFLICT (email) DO UPDATE SET custom_subtitle = excluded.custom_subtitle, updated_at = excluded.updated_at`
+  ),
 };
 
 const api = new Hono()
@@ -102,6 +111,18 @@ const api = new Hono()
     if (!aiEnabled) return c.json({ error: "AI not configured" }, 503);
     const { videoId, lang, preferShort, fresh } = c.req.valid("json");
     return c.json(await aiMoments(videoId, lang, preferShort, fresh));
+  })
+  // Saved custom subtitle style, per account (follows the user across devices).
+  .get("/subtitle-style", (c) => {
+    const row = settings.get.get({ email: accountKey(c) });
+    // Re-validate: a row written before a schema change must not reach ffmpeg/ASS unchecked.
+    const parsed = row ? customSubtitleConfig.safeParse(JSON.parse(row.config)) : null;
+    return c.json({ config: parsed?.success ? parsed.data : null });
+  })
+  .put("/subtitle-style", zValidator("json", subtitleStyleBody, onInvalid), (c) => {
+    const { config } = c.req.valid("json");
+    settings.put.run({ email: accountKey(c), config: JSON.stringify(config), now: Date.now() });
+    return c.json({ config });
   })
   .get("/push/key", (c) =>
     pushPublicKey ? c.json({ publicKey: pushPublicKey }) : c.json({ error: "Push not configured" }, 404)

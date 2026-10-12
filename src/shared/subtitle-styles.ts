@@ -234,6 +234,21 @@ export function customConfigToPreview(config: CustomSubtitleConfig): SubtitleSty
 /**
  * Convert SRT content to ASS format with the specified style.
  */
+/**
+ * YouTube auto captions ("*-orig") roll: each cue stays up until the one after next, so almost
+ * every cue overlaps the next one (measured: 1271 of 1282). End each cue where the next begins,
+ * so one line shows at a time in sync with speech. Used by the preview and the burned-in ASS.
+ */
+export function endAtNextStart<T extends { startTime: number; endTime: number }>(cues: T[]): T[] {
+  const sorted = [...cues].sort((a, b) => a.startTime - b.startTime);
+  return sorted
+    .map((cue, i) => {
+      const next = sorted[i + 1];
+      return next && next.startTime < cue.endTime ? { ...cue, endTime: next.startTime } : cue;
+    })
+    .filter((cue) => cue.endTime > cue.startTime);
+}
+
 export function srtToAss(
   srtContent: string,
   style: SubtitleStyle,
@@ -264,24 +279,22 @@ Style: Default,${parseAssStyle(assStyleStr, isShorts)}
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
 
-  // Parse SRT blocks
-  const blocks = srtContent.trim().split(/\n\n+/);
-
-  for (const block of blocks) {
+  const uppercase = style === "karaoke" || style === "popup" || (style === "custom" && customConfig?.textTransform === "uppercase");
+  const cues = [];
+  for (const block of srtContent.trim().split(/\n\n+/)) {
     const lines = block.split("\n");
     const timeLine = lines.find((l) => l.includes("-->"));
     if (!timeLine) continue;
 
     const [startStr, endStr] = timeLine.split("-->");
-    const startAss = srtTimeToAss(startStr.trim());
-    const endAss = srtTimeToAss(endStr.trim());
-
     const textLines = lines.slice(lines.indexOf(timeLine) + 1);
     // Captions come from the video uploader: drop "{...}" so they can't inject ASS override tags.
     const text = textLines.map((l) => l.replace(/\{[^}]*\}/g, "").replace(/[{}]/g, "")).join("\\N");
-    const uppercase = style === "karaoke" || style === "popup" || (style === "custom" && customConfig?.textTransform === "uppercase");
+    cues.push({ startTime: srtSeconds(startStr), endTime: srtSeconds(endStr), text: uppercase ? text.toUpperCase() : text });
+  }
 
-    ass += `Dialogue: 0,${startAss},${endAss},Default,,0,0,0,,${uppercase ? text.toUpperCase() : text}\n`;
+  for (const cue of endAtNextStart(cues)) {
+    ass += `Dialogue: 0,${assTime(cue.startTime)},${assTime(cue.endTime)},Default,,0,0,0,,${cue.text}\n`;
   }
 
   return ass;
@@ -330,15 +343,15 @@ export function subtitlePreviewLayout(style: SubtitleStyle, isShorts: boolean, c
   };
 }
 
-function srtTimeToAss(srtTime: string): string {
-  // SRT: 00:01:23,456 -> ASS: 0:01:23.46
+function srtSeconds(srtTime: string): number {
   const match = srtTime.match(/(\d+):(\d+):(\d+)[,.](\d+)/);
-  if (!match) return "0:00:00.00";
+  if (!match) return 0;
+  return +match[1] * 3600 + +match[2] * 60 + +match[3] + +match[4].padEnd(3, "0").slice(0, 3) / 1000;
+}
 
-  const h = parseInt(match[1]);
-  const m = match[2];
-  const s = match[3];
-  const ms = match[4].padEnd(3, "0").slice(0, 2); // ASS uses centiseconds
-
-  return `${h}:${m}:${s}.${ms}`;
+/** Seconds -> ASS "H:MM:SS.cc" (centiseconds, truncated like the SRT it came from). */
+function assTime(sec: number): string {
+  const cs = Math.floor(sec * 100 + 1e-6);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${Math.floor(cs / 360_000)}:${pad(Math.floor(cs / 6000) % 60)}:${pad(Math.floor(cs / 100) % 60)}.${pad(cs % 100)}`;
 }

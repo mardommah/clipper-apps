@@ -2,6 +2,9 @@ import type { CustomSubtitleConfig, SubtitleStyle } from "./subtitle-styles";
 
 export type ClipFormat = "landscape" | "shorts";
 
+/** Output speeds. Same steps the YouTube player offers, so the preview can play at that speed too. */
+export const CLIP_SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+
 export interface ClipRequest {
   videoId: string;
   startTime: number;
@@ -12,6 +15,10 @@ export interface ClipRequest {
   /** Shorts: follow faces per shot. Optional so jobs queued before this field still parse. */
   autoFrame?: boolean;
   subtitleLang: string;
+  /** Seconds; positive shows subtitles later, negative earlier. Optional for older queued jobs. */
+  subtitleDelay?: number;
+  /** One of CLIP_SPEEDS; video and audio together. Optional for older queued jobs. */
+  speed?: number;
   subtitleStyle: SubtitleStyle;
   customSubtitleConfig?: CustomSubtitleConfig;
 }

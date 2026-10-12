@@ -1,3 +1,4 @@
+import type { CustomSubtitleConfig } from "$shared/subtitle-styles";
 import type { ViralMoment } from "$shared/transcript-analyzer";
 import type { ClipRequest, TrendingCategory, TrendingVideo, VideoInfo } from "$shared/types";
 
@@ -34,6 +35,15 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+    }),
+
+  subtitleStyle: () => request<{ config: CustomSubtitleConfig | null }>("/api/subtitle-style"),
+
+  saveSubtitleStyle: (config: CustomSubtitleConfig) =>
+    request<{ config: CustomSubtitleConfig }>("/api/subtitle-style", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ config }),
     }),
 
   createClip: (req: ClipRequest & { push?: PushSubscriptionJSON }) =>

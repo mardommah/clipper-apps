@@ -57,6 +57,11 @@ function sessionUser(c: Context): SessionUser | null {
   return user && isAllowed(user.email) ? user : null;
 }
 
+/** Who owns per-account data. Only call behind requireAuth; "local" when sign-in is off. */
+export function accountKey(c: Context): string {
+  return auth.off ? "local" : sessionUser(c)!.email;
+}
+
 /** Guards /api/* and /clips/*. */
 export async function requireAuth(c: Context, next: Next) {
   if (auth.off || sessionUser(c)) return next();

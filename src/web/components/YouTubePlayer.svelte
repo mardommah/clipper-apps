@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SUBTITLE_STYLES, customConfigToPreview, subtitlePreviewLayout, type CustomSubtitleConfig, type SubtitleStyle } from "$shared/subtitle-styles";
+  import { SUBTITLE_STYLES, customConfigToPreview, endAtNextStart, subtitlePreviewLayout, type CustomSubtitleConfig, type SubtitleStyle } from "$shared/subtitle-styles";
   import { parseSrt, type TranscriptLine } from "$shared/transcript-analyzer";
   import type { ClipFormat } from "$shared/types";
   import { formatTime } from "$shared/youtube";
@@ -17,17 +17,26 @@
     customConfig: CustomSubtitleConfig;
     /** Shorts crop centre, 0..1 of frame width. */
     cropX: number;
+    /** Clip speed; the preview plays at it too. */
+    speed: number;
+    /** Seconds; positive shows subtitles later. */
+    subtitleDelay: number;
     onready?: (duration: number) => void;
     ontimeupdate?: (time: number) => void;
   }
 
-  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, onready, ontimeupdate }: Props = $props();
+  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, onready, ontimeupdate }: Props = $props();
 
   let playerError = $state("");
   let playing = $state(false);
   let videoDuration = $state(0);
   let cues = $state<TranscriptLine[]>([]);
-  const cue = $derived(cues.find((line) => currentTime >= line.startTime && currentTime < line.endTime));
+  // Delayed subtitles: the cue shown now is the one due `subtitleDelay` seconds ago.
+  const cue = $derived(cues.find((line) => currentTime - subtitleDelay >= line.startTime && currentTime - subtitleDelay < line.endTime));
+  let ready = $state(false);
+  $effect(() => {
+    if (ready) player?.setPlaybackRate?.(speed);
+  });
   const preview = $derived(subtitleStyle === "custom" ? customConfigToPreview(customConfig) : SUBTITLE_STYLES[subtitleStyle].preview);
   // The 16:9 player is 316.05% of the 9:16 window wide; slide it so the window matches the server crop.
   const SHORTS_SCALE = 3.1605;
@@ -44,7 +53,7 @@
     if (lang === "none") return;
     let cancelled = false;
     api.transcript(id, lang).then(
-      ({ srt }) => { if (!cancelled && srt) cues = parseSrt(srt); },
+      ({ srt }) => { if (!cancelled && srt) cues = endAtNextStart(parseSrt(srt)); },
       () => { /* Style preview remains available when the transcript cannot be fetched. */ }
     );
     return () => { cancelled = true; };
@@ -83,7 +92,7 @@
       ontimeupdate?.(t);
       // Props are live getters, so this sees the latest endTime.
       if (endTime > 0 && t >= endTime) player.pauseVideo();
-    }, 250);
+    }, 100); // subtitle preview changes line on this tick; 250ms was a visible lag
   }
 
   function seek(time: number) {
@@ -120,6 +129,7 @@
           onReady: (e: any) => {
             const d = e.target.getDuration();
             videoDuration = d;
+            ready = true;
             if (d > 0) onready?.(d);
           },
           onError: (e: any) => (playerError = ERRORS[e.data] ?? `Player error ${e.data}.`),
@@ -134,6 +144,7 @@
 
     return () => {
       cancelled = true;
+      ready = false;
       clearInterval(interval);
       player?.destroy();
       player = null;

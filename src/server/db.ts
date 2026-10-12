@@ -34,6 +34,15 @@ db.run(`
   )
 `);
 
+// Per-account settings (saved custom subtitle style). Key = session email, "local" when AUTH=off.
+db.run(`
+  CREATE TABLE IF NOT EXISTS user_settings (
+    email           TEXT PRIMARY KEY,
+    custom_subtitle TEXT NOT NULL,   -- CustomSubtitleConfig JSON, validated on write
+    updated_at      INTEGER NOT NULL
+  )
+`);
+
 // AI results outlive the 6h subtitle cache: re-analysing a video must not cost tokens again.
 db.run(`
   CREATE TABLE IF NOT EXISTS ai_moments (

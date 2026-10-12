@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_CUSTOM_CONFIG, customSubtitleFontSize, srtToAss, subtitlePreviewLayout } from "./subtitle-styles";
+import { DEFAULT_CUSTOM_CONFIG, customSubtitleFontSize, endAtNextStart, srtToAss, subtitlePreviewLayout } from "./subtitle-styles";
 import { clipRequest } from "../server/schema";
 
 const srt = "1\n00:00:01,000 --> 00:00:03,000\nHello world\n";
@@ -35,4 +35,34 @@ test("srtToAss strips ASS override tags from caption text", () => {
   const srt = "1\n00:00:01,000 --> 00:00:02,000\n{\\fs500\\p1}big {\\pos(0,0)}text } {\n";
   const dialogue = srtToAss(srt, "classic", false).split("\n").find((l) => l.startsWith("Dialogue:"));
   expect(dialogue).toEndWith(",,big text  ");
+});
+
+test("endAtNextStart ends rolling auto-caption cues where the next one starts", () => {
+  const cues = [
+    { startTime: 21.8, endTime: 29.119, text: "b" },
+    { startTime: 18.8, endTime: 25.96, text: "a" },
+    { startTime: 25.96, endTime: 30.279, text: "c" },
+    { startTime: 25.96, endTime: 31, text: "c2" }, // same start: zero length, dropped
+  ];
+  expect(endAtNextStart(cues).map((c) => [c.text, c.startTime, c.endTime])).toEqual([
+    ["a", 18.8, 21.8],
+    ["b", 21.8, 25.96],
+    ["c2", 25.96, 31],
+  ]);
+});
+
+test("srtToAss writes non-overlapping dialogue with exact ASS times", () => {
+  const srt = `1
+00:00:18,800 --> 00:00:25,960
+We're no strangers to
+
+2
+00:00:21,800 --> 01:01:01,456
+love
+`;
+  const lines = srtToAss(srt, "classic", false).split("\n").filter((l) => l.startsWith("Dialogue:"));
+  expect(lines).toEqual([
+    "Dialogue: 0,0:00:18.80,0:00:21.80,Default,,0,0,0,,We're no strangers to",
+    "Dialogue: 0,0:00:21.80,1:01:01.45,Default,,0,0,0,,love",
+  ]);
 });

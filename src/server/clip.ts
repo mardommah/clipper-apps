@@ -38,28 +38,12 @@ export async function processClip(
 
     const hasSubs = req.subtitleLang !== "none" && (await writeSubtitles(workDir, url, req, progress));
 
-    const filters: string[] = [];
-    if (req.format === "shorts") {
-      const x = await shortsCropX(workDir, req, progress);
-      filters.push(`crop=ih*9/16:ih:'${x}':0`, "scale=1080:1920");
-    }
-    // Relative path (cwd = workDir) avoids ffmpeg filter-graph escaping of absolute paths.
-    if (hasSubs) filters.push("ass=subs.ass");
+    const cropX = req.format === "shorts" ? await shortsCropX(workDir, req, progress) : null;
+    const args = ffmpegArgs(req, cropX, hasSubs);
 
-    if (filters.length > 0) {
+    if (args) {
       progress("Processing video...");
-      await run(
-        [
-          "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-          "-i", "raw.mp4",
-          "-vf", filters.join(","),
-          "-c:v", "libx264", "-preset", config.ffmpegPreset, "-crf", "23",
-          "-c:a", "aac", "-b:a", "128k",
-          "-movflags", "+faststart",
-          "out.mp4",
-        ],
-        { timeoutMs: 600_000, cwd: workDir }
-      );
+      await run(args, { timeoutMs: 600_000, cwd: workDir });
       await rename(join(workDir, "out.mp4"), join(config.clipsDir, outName));
     } else {
       await rename(join(workDir, "raw.mp4"), join(config.clipsDir, outName));
@@ -68,6 +52,33 @@ export async function processClip(
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * ffmpeg argv for raw.mp4 -> out.mp4, or null when the download can be served as is.
+ * Order matters: crop (its `n` matches the face scan) and subtitles (source timing) run before
+ * setpts changes the clock, so neither needs rescaling for speed.
+ */
+export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: boolean): string[] | null {
+  const speed = req.speed ?? 1;
+  const video: string[] = [];
+  if (cropX !== null) video.push(`crop=ih*9/16:ih:'${cropX}':0`, "scale=1080:1920");
+  // Relative path (cwd = workDir) avoids ffmpeg filter-graph escaping of absolute paths.
+  if (hasSubs) video.push("ass=subs.ass");
+  if (speed !== 1) video.push(`setpts=PTS/${speed}`);
+  if (video.length === 0) return null;
+
+  return [
+    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+    "-i", "raw.mp4",
+    "-vf", video.join(","),
+    // 2x on a 60 fps source would be 120 fps, which phones and social apps reject.
+    ...(speed !== 1 ? ["-af", `atempo=${speed}`, "-fpsmax", "60"] : []),
+    "-c:v", "libx264", "-preset", config.ffmpegPreset, "-crf", "23",
+    "-c:a", "aac", "-b:a", "128k",
+    "-movflags", "+faststart",
+    "out.mp4",
+  ];
 }
 
 /** Crop x for the 9:16 window: face-following when asked and available, else the manual position. */
@@ -144,7 +155,8 @@ async function writeSubtitles(
     if (!srtName) return false;
 
     const srt = await Bun.file(join(workDir, srtName)).text();
-    const shifted = shiftSrt(srt, req.startTime);
+    // A positive delay moves cues later: same as cutting the subtitles that much earlier.
+    const shifted = shiftSrt(srt, req.startTime - (req.subtitleDelay ?? 0));
     const ass = srtToAss(shifted, req.subtitleStyle, req.format === "shorts", req.customSubtitleConfig);
     await Bun.write(join(workDir, "subs.ass"), ass);
     return true;

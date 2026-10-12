@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TRENDING_CATEGORIES, type TrendingCategory } from "$shared/types";
+import { CLIP_SPEEDS, TRENDING_CATEGORIES, type TrendingCategory } from "$shared/types";
 
 // These values end up as yt-dlp/ffmpeg arguments and inside ASS files — keep them strict.
 export const videoId = z.string().regex(/^[A-Za-z0-9_-]{11}$/, "Invalid videoId");
@@ -10,7 +10,7 @@ const lang = z
   .refine((l) => l.toLowerCase() !== "all", "Pick one subtitle language");
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
-const customSubtitleConfig = z.object({
+export const customSubtitleConfig = z.object({
   fontFamily: z.string().regex(/^[A-Za-z0-9 ]{1,40}$/),
   fontSize: z.union([z.enum(["small", "medium", "large"]), z.number().int().min(12).max(80)]),
   fontColor: hex,
@@ -41,6 +41,9 @@ export const clipRequest = z
     cropX: z.number().min(0).max(1).default(0.5), // ends up inside an ffmpeg expression
     autoFrame: z.boolean().default(false),
     subtitleLang: z.union([lang, z.literal("none")]).default("none"),
+    subtitleDelay: z.number().min(-10).max(10).default(0),
+    // Ends up in ffmpeg filter strings: only the fixed steps.
+    speed: z.number().refine((v) => (CLIP_SPEEDS as readonly number[]).includes(v), "Unsupported speed").default(1),
     subtitleStyle: z.enum(["classic", "boxed", "karaoke", "popup", "outline", "custom"]).default("karaoke"),
     customSubtitleConfig: customSubtitleConfig.optional(),
     push: pushSubscription.optional(),
@@ -49,6 +52,7 @@ export const clipRequest = z
   .refine((r) => r.endTime - r.startTime <= 600, "Clip duration cannot exceed 10 minutes");
 
 export const videoQuery = z.object({ videoId });
+export const subtitleStyleBody = z.object({ config: customSubtitleConfig });
 export const srtQuery = z.object({ videoId, lang: lang.default("en") });
 export const jobQuery = z.object({ id: z.uuid() });
 export const aiRequest = z.object({

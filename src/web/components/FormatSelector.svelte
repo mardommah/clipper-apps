@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CustomSubtitleConfig, SubtitleStyle } from "$shared/subtitle-styles";
-  import type { ClipFormat } from "$shared/types";
+  import { CLIP_SPEEDS, type ClipFormat } from "$shared/types";
   import { langLabel } from "../lib/lang";
   import SubtitleStyleSelector from "./SubtitleStyleSelector.svelte";
 
@@ -15,6 +15,9 @@
     autoFrame: boolean;
     /** Server can detect faces (Python + OpenCV installed). */
     autoFrameEnabled: boolean;
+    speed: number;
+    /** Seconds; positive shows subtitles later. */
+    subtitleDelay: number;
   }
 
   let {
@@ -26,7 +29,14 @@
     cropX = $bindable(),
     autoFrame = $bindable(),
     autoFrameEnabled,
+    speed = $bindable(),
+    subtitleDelay = $bindable(),
   }: Props = $props();
+
+  const DELAY_LIMIT = 5;
+  const nudgeDelay = (by: number) =>
+    (subtitleDelay = Math.max(-DELAY_LIMIT, Math.min(DELAY_LIMIT, Math.round((subtitleDelay + by) * 10) / 10)));
+  const delayLabel = $derived(`${subtitleDelay > 0 ? "+" : ""}${subtitleDelay.toFixed(1)} s`);
 
   const following = $derived(autoFrameEnabled && autoFrame);
 
@@ -87,6 +97,27 @@
     </div>
   {/if}
 
+  <div>
+    <span class="mb-2 block text-xs text-ink-3">Speed</span>
+    <div class="grid grid-cols-6 gap-1.5">
+      {#each CLIP_SPEEDS as s (s)}
+        <button
+          onclick={() => (speed = s)}
+          aria-pressed={speed === s}
+          class="pick px-1 py-2 font-mono text-xs"
+          class:pick-on={speed === s}
+          class:text-ink={speed === s}
+          class:text-ink-2={speed !== s}
+        >
+          {s}x
+        </button>
+      {/each}
+    </div>
+    {#if speed !== 1}
+      <p class="mt-2 text-xs text-ink-3">Video and audio play at {speed}x. The preview plays at the same speed.</p>
+    {/if}
+  </div>
+
   <label class="block">
     <span class="mb-2 block text-xs text-ink-3">Subtitles</span>
     <select bind:value={subtitleLang} class="field py-2.5 text-sm">
@@ -98,6 +129,29 @@
   </label>
 
   {#if subtitleLang !== "none"}
+    <div>
+      <span class="mb-1 flex justify-between text-xs text-ink-3">
+        <span>Subtitle timing</span>
+        <span class="font-mono text-ink-2">{delayLabel}</span>
+      </span>
+      <div class="flex items-center gap-2">
+        <button onclick={() => nudgeDelay(-0.1)} class="btn btn-quiet shrink-0 px-3" aria-label="Show subtitles 0.1 seconds earlier">-0.1</button>
+        <input
+          type="range"
+          min={-DELAY_LIMIT}
+          max={DELAY_LIMIT}
+          step={0.1}
+          bind:value={subtitleDelay}
+          aria-label="Subtitle delay in seconds"
+          class="h-8 min-w-0 flex-1 accent-accent"
+        />
+        <button onclick={() => nudgeDelay(0.1)} class="btn btn-quiet shrink-0 px-3" aria-label="Show subtitles 0.1 seconds later">+0.1</button>
+      </div>
+      <p class="mt-1 flex justify-between text-xs text-ink-3">
+        <span>{subtitleDelay === 0 ? "Matches the video's caption timing." : subtitleDelay > 0 ? "Subtitles appear later." : "Subtitles appear earlier."}</span>
+        {#if subtitleDelay !== 0}<button onclick={() => (subtitleDelay = 0)} class="text-accent underline-offset-2 hover:underline">Reset</button>{/if}
+      </p>
+    </div>
     <SubtitleStyleSelector bind:style={subtitleStyle} bind:customConfig {format} />
   {/if}
 </div>

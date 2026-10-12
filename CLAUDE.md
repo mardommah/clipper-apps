@@ -21,7 +21,7 @@
 - **External commands only via `run()` (`src/server/run.ts`)**: argv array through `Bun.spawn`, never shell strings. Timeout kills process.
   - Children get an env allowlist (`PATH`, `HOME`, locale, `TMPDIR`, `XDG_CACHE_HOME`, proxies), never `process.env`: Bun loads `.env` into it, and yt-dlp/ffmpeg/OpenCV parse untrusted media. Add a key there only if a tool truly needs it (tested in `run.test.ts`).
 - **All user input validated in `schema.ts`** before reaching yt-dlp/ffmpeg/ASS (videoId regex, lang regex, hex colors, font name charset).
-- SQLite tables (`db.ts`): `jobs`, `ai_moments`, `sessions`.
+- SQLite tables (`db.ts`): `jobs`, `ai_moments`, `sessions`, `user_settings`.
 - **Background jobs**: `POST /api/clip` returns `{jobId}` immediately; `jobs.ts` processes `CONCURRENCY` (default 1) at a time.
   - Persisted in SQLite `data/clipper.db` (`jobs` table). On startup, jobs left `processing` are re-queued (work dir wiped, restart from scratch). `MAX_QUEUE` → 429.
   - `save()` writes DB + fans out to `watchJob()` listeners. Claim job (`status=processing`) synchronously before going async in `pump()`.
@@ -35,6 +35,9 @@
 - API: `GET /api/video-info?videoId=`, `GET /api/viral-moments?videoId=&lang=` (cached SRT; analysis client-side), `POST /api/clip` → `{jobId}`, `GET /api/job?id=`, `GET /api/job/events?id=` (SSE), `GET /api/push/key`. Errors always `{ error }`.
 - **Subtitle fetching**: download only manual subs + original auto captions (`*-orig`), via `--load-info-json` reuse. NEVER `--all-subs` — it pulls hundreds of machine translations → YouTube 429 → risks IP ban on home IP.
 - `*-orig` SRT files exposed as base lang (`en-orig` → `en`); `readCachedSrt` matches exact then base language.
+- **Auto captions overlap** (`*-orig` roll: each cue lasts until the one after next; measured 1271/1282 cues overlap). `endAtNextStart()` (`shared/subtitle-styles.ts`) ends each cue at the next start; used by BOTH the preview (`YouTubePlayer`) and `srtToAss`, so they agree. Without it `cues.find()` showed the old line 3-4 s too long. Preview polls the player every 100 ms (250 ms lagged).
+- **Speed + subtitle delay** (`ClipRequest.speed` from `CLIP_SPEEDS` = YouTube player rates so the preview plays at it; `subtitleDelay` seconds, +later, schema ±10, UI ±5). `ffmpegArgs()` in `clip.ts` (tested): crop and `ass` run BEFORE `setpts=PTS/speed`, so neither the face-scan `n` nor cue times need rescaling; audio `atempo`, `-fpsmax 60`. Delay = `shiftSrt(srt, start - delay)`; preview looks up the cue at `currentTime - delay`. Delay resets per video, speed persists.
+- **Saved custom subtitle style**: per account in SQLite `user_settings` (key = session email via `accountKey(c)`, "local" when AUTH=off). `GET/PUT /api/subtitle-style`, body validated with the same `customSubtitleConfig` zod schema, and re-validated on read. Client store `lib/subtitle-style.svelte.ts`; on load a saved style becomes `customConfig` and selects "custom". Save button + saved/unsaved state in `CustomSubtitleEditor` (`styleKey` = sorted-key JSON).
 - Subtitles: SRT → `shiftSrt` (clip-relative) → `srtToAss` with style → ffmpeg `ass` filter. Custom style via `CustomSubtitleConfig` / `customConfigToAssStyle()`.
 - **Shorts framing** (`server/autoframe.ts`, `scripts/face_detect.py`, model `models/face_detection_yunet_2023mar.onnx`, added 2026-10-12):
   - `ClipRequest.cropX` (0..1 crop centre, default 0.5) + `autoFrame`; both optional in the type so old queued jobs still parse. Preview: `YouTubePlayer` slides the 316.05%-wide player via `left` so the 9:16 window matches the server crop.

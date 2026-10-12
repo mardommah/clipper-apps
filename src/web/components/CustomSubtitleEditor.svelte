@@ -1,10 +1,27 @@
 <script lang="ts">
   import { type CustomSubtitleConfig, customConfigToPreview, customSubtitleFontSize } from "$shared/subtitle-styles";
   import type { ClipFormat } from "$shared/types";
+  import { savedStyle, saveStyle, styleKey } from "../lib/subtitle-style.svelte";
   import SubtitlePreview from "./SubtitlePreview.svelte";
 
   let { config = $bindable(), format }: { config: CustomSubtitleConfig; format: ClipFormat } = $props();
   const sizePx = $derived(customSubtitleFontSize(config, format === "shorts"));
+
+  let saving = $state(false);
+  let saveError = $state("");
+  const isSaved = $derived(savedStyle.key === styleKey(config));
+
+  async function save() {
+    saving = true;
+    saveError = "";
+    try {
+      await saveStyle(config);
+    } catch (err) {
+      saveError = `Style not saved: ${err instanceof Error ? err.message : "server unreachable"}. Try again.`;
+    } finally {
+      saving = false;
+    }
+  }
 
   function setCustomSize(value: number) {
     if (Number.isFinite(value)) config.fontSize = Math.max(12, Math.min(80, Math.round(value)));
@@ -163,5 +180,14 @@
         {@render choice("uppercase", config.textTransform, "Upper", (v) => (config.textTransform = v), "uppercase")}
       </div>
     </div>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+    <button onclick={save} disabled={saving || isSaved} class="btn btn-quiet disabled:opacity-50">
+      {saving ? "Saving..." : isSaved ? "Saved" : "Save style"}
+    </button>
+    <span class="text-xs {saveError ? 'text-warn' : 'text-ink-3'}" aria-live="polite">
+      {saveError || (isSaved ? "Saved to your account. It loads on every device you sign in on." : savedStyle.key ? "Unsaved changes." : "Not saved yet. Save it to reuse it next time.")}
+    </span>
   </div>
 </div>
