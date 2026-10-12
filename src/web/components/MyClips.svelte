@@ -8,6 +8,7 @@
   /** Per clip feedback for the share action, since the share sheet gives none on failure. */
   let shareNote = $state<Record<string, string>>({});
   let retrying = $state<string | null>(null);
+  let thumbnailFailed = $state<Record<string, boolean>>({});
 
   async function enableNotifications() {
     permission = await Notification.requestPermission();
@@ -62,12 +63,27 @@
       {#each (mode === "recent" ? clips.slice(0, 2) : clips) as clip (clip.id)}
         {@const failed = clip.status === "error"}
         <li
-          class="flex items-center gap-3 rounded-[10px] border p-3"
+          class="flex gap-3 rounded-[10px] border p-3 {mode === 'library' ? 'flex-col' : 'items-center'}"
           class:border-line={!failed}
           class:bg-surface-2={!failed}
           class:border-warn={failed}
           class:bg-warn-soft={failed}
         >
+          <button
+            onclick={() => onopen?.(clip)}
+            disabled={!onopen}
+            aria-label="Open {clip.filename}"
+            class="relative shrink-0 overflow-hidden rounded-lg bg-black {mode === 'library' ? 'aspect-video w-full' : 'h-16 w-16'}"
+          >
+            {#if clip.status === "done" && clip.outputPath && !thumbnailFailed[clip.id]}
+              <img src="/clips/{clip.id}.jpg" alt="" loading="lazy" onerror={() => (thumbnailFailed[clip.id] = true)} class="h-full w-full object-cover" />
+            {:else}
+              <span class="flex h-full w-full items-center justify-center text-ink-3" aria-hidden="true">
+                <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m10 8 6 4-6 4z" /></svg>
+              </span>
+            {/if}
+          </button>
+          <div class="flex min-w-0 w-full items-center gap-2">
           <div class="min-w-0 flex-1">
             {#if onopen}
               <button onclick={() => onopen?.(clip)} class="block w-full truncate text-left text-sm font-medium text-ink hover:text-accent">{clip.filename}</button>
@@ -120,6 +136,7 @@
           >
             ✕
           </button>
+          </div>
         </li>
       {/each}
     </ul>

@@ -23,6 +23,7 @@
   let info = $state<VideoInfo | null>(null);
   let loadingInfo = $state(false);
   let view = $state<"editor" | "clips" | "queue" | "detail">("editor");
+  let sidebarOpen = $state(true);
   let activeClipId = $state<string | null>(null);
   const activeClip = $derived(clips.find((clip) => clip.id === activeClipId));
   const runningClips = $derived(clips.filter((clip) => clip.status === "queued" || clip.status === "processing"));
@@ -187,14 +188,26 @@
 </script>
 
 <div class="min-h-dvh lg:flex">
-  <aside class="hidden w-[224px] shrink-0 flex-col border-r border-line bg-surface px-3 py-5 lg:flex">
-    <button onclick={() => navigate("editor")} class="flex items-center gap-2 px-2 text-left text-lg font-semibold"><span class="h-5 w-[3px] bg-accent"></span>Clipper</button>
+  <aside id="desktop-sidebar" class="hidden shrink-0 flex-col border-r border-line bg-surface py-5 lg:flex {sidebarOpen ? 'w-[224px] px-3' : 'w-16 px-2'}">
+    <div class="flex items-center {sidebarOpen ? 'justify-between' : 'justify-center'}">
+      {#if sidebarOpen}<button onclick={() => navigate("editor")} class="flex items-center gap-2 px-2 text-left text-lg font-semibold"><span class="h-5 w-[3px] bg-accent"></span>Clipper</button>{/if}
+      <button onclick={() => (sidebarOpen = !sidebarOpen)} aria-controls="desktop-sidebar" aria-expanded={sidebarOpen} aria-label={sidebarOpen ? "Minimize sidebar" : "Expand sidebar"} title={sidebarOpen ? "Minimize sidebar" : "Expand sidebar"} class="flex h-10 w-10 items-center justify-center rounded-lg text-lg text-ink-3 hover:bg-surface-2 hover:text-ink">{sidebarOpen ? "‹" : "›"}</button>
+    </div>
     <nav aria-label="Main navigation" class="mt-10 space-y-1">
-      <button onclick={() => navigate("editor")} class:nav-active={view === "editor"} class="nav-item">Editor</button>
-      <button onclick={() => navigate("clips")} class:nav-active={view === "clips" || view === "detail"} class="nav-item">Clips</button>
-      <button onclick={() => navigate("queue")} class:nav-active={view === "queue"} class="nav-item">Queue {#if runningClips.length}<span class="ml-auto font-mono text-xs">{runningClips.length}</span>{/if}</button>
+      <button onclick={() => navigate("editor")} aria-label="Editor" aria-current={view === "editor" ? "page" : undefined} title={sidebarOpen ? undefined : "Editor"} class:nav-active={view === "editor"} class="nav-item gap-3 {sidebarOpen ? '' : 'justify-center !px-0'}">
+        <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M8 4v16M8 9h13" /></svg>
+        {#if sidebarOpen}<span>Editor</span>{/if}
+      </button>
+      <button onclick={() => navigate("clips")} aria-label="Clips" aria-current={view === "clips" || view === "detail" ? "page" : undefined} title={sidebarOpen ? undefined : "Clips"} class:nav-active={view === "clips" || view === "detail"} class="nav-item gap-3 {sidebarOpen ? '' : 'justify-center !px-0'}">
+        <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m10 8 6 4-6 4z" /></svg>
+        {#if sidebarOpen}<span>Clips</span>{/if}
+      </button>
+      <button onclick={() => navigate("queue")} aria-label="Queue" aria-current={view === "queue" ? "page" : undefined} title={sidebarOpen ? undefined : "Queue"} class:nav-active={view === "queue"} class="nav-item gap-3 {sidebarOpen ? '' : 'justify-center !px-0'}">
+        <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></svg>
+        {#if sidebarOpen}<span>Queue</span>{#if runningClips.length}<span class="ml-auto font-mono text-xs">{runningClips.length}</span>{/if}{/if}
+      </button>
     </nav>
-    <div class="mt-10 border-t border-line pt-5">
+    {#if sidebarOpen}<div class="mt-10 border-t border-line pt-5">
       <p class="panel-label mb-3 px-2">Recent</p>
       {#each clips.slice(0, 3) as clip (clip.id)}
         <button onclick={() => openClip(clip.id)} class="block w-full rounded-lg px-2 py-2 text-left hover:bg-surface-2">
@@ -203,22 +216,28 @@
         </button>
       {/each}
     </div>
-    <p class="mt-auto border-t border-line px-2 pt-5 text-[11px] leading-relaxed text-ink-3">Encoding on the home PC<br />One job at a time · files kept 1 hour</p>
+    <p class="mt-auto border-t border-line px-2 pt-5 text-[11px] leading-relaxed text-ink-3">Encoding on the home PC<br />One job at a time · files kept 1 hour</p>{/if}
   </aside>
 
   <div class="flex min-h-dvh min-w-0 flex-1 flex-col">
+    <header class="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur lg:hidden">
+      <div class="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3">
+        <button onclick={() => navigate("editor")} class="flex items-center gap-2 text-[17px] font-semibold"><span class="h-4 w-[3px] bg-accent"></span>Clipper</button>
+        {#if view === "editor" && videoId}
+          <button onclick={() => { videoId = null; info = null; }} class="text-xs font-medium text-ink-2">New video</button>
+        {:else}
+          <span class="font-mono text-[11px] text-ink-3">{clipsLabel}</span>
+        {/if}
+      </div>
+      <nav aria-label="Main navigation" class="mx-auto flex w-full max-w-6xl gap-1 px-4 pb-2">
+        <button onclick={() => navigate("editor")} aria-current={view === "editor" ? "page" : undefined} class="flex-1 rounded-lg px-2 py-2 text-sm {view === 'editor' ? 'bg-surface-2 font-semibold text-ink' : 'text-ink-3'}">Editor</button>
+        <button onclick={() => navigate("clips")} aria-current={view === "clips" || view === "detail" ? "page" : undefined} class="flex-1 rounded-lg px-2 py-2 text-sm {view === 'clips' || view === 'detail' ? 'bg-surface-2 font-semibold text-ink' : 'text-ink-3'}">Clips</button>
+        <button onclick={() => navigate("queue")} aria-current={view === "queue" ? "page" : undefined} class="flex-1 rounded-lg px-2 py-2 text-sm {view === 'queue' ? 'bg-surface-2 font-semibold text-ink' : 'text-ink-3'}">Queue{runningClips.length ? ` · ${runningClips.length}` : ""}</button>
+      </nav>
+    </header>
     {#if view === "editor"}
-      <header class="border-b border-line bg-bg/95 lg:sticky lg:top-0 lg:z-20">
+      <header class="hidden border-b border-line bg-bg/95 sm:block lg:sticky lg:top-0 lg:z-20">
         <div class="mx-auto w-full max-w-6xl px-4 py-2 sm:py-3">
-          <div class="mb-3 flex items-center justify-between lg:hidden">
-            {#if videoId}
-              <button onclick={() => { videoId = null; info = null; }} class="flex min-w-0 items-center gap-2 text-left text-xs text-ink-2"><span aria-hidden="true" class="text-lg">‹</span><span class="truncate">{info?.title ?? "Editor"}</span></button>
-              <span class="ml-3 shrink-0 font-mono text-[11px] text-ink-3">{duration ? formatTime(duration) : ""}</span>
-            {:else}
-              <span class="flex items-center gap-2 text-[17px] font-semibold"><span class="h-4 w-[3px] bg-accent"></span>Clipper</span>
-              <button onclick={() => navigate("clips")} class="font-mono text-[11px] text-ink-3">{clips.length} clips</button>
-            {/if}
-          </div>
           <form onsubmit={submitUrl} class="hidden gap-2 sm:flex">
             <label for="url" class="sr-only">YouTube video link</label>
             <input id="url" type="text" inputmode="url" bind:value={url} placeholder="youtube.com/watch?v=..." class="field min-w-0 flex-1 font-mono text-sm" />
@@ -246,14 +265,15 @@
           {#key videoId}
             <div class="grid gap-5 md:grid-cols-[minmax(0,1fr)_280px] md:items-start lg:grid-cols-[minmax(0,1fr)_340px]">
               <div class="min-w-0 space-y-5">
-                {#if info?.title}<h2 class="hidden truncate text-[15px] font-medium text-ink lg:block">{info.title}</h2>{/if}
-                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
+                {#if info?.title}<h2 class="truncate text-[15px] font-medium text-ink">{info.title}</h2>{/if}
+                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
                 {#if duration > 0}
                   <section class="border-b border-line pb-5">
                     <div class="mb-3 flex items-center justify-between gap-3"><h3 class="panel-label">Clip range</h3><span class="font-mono text-xs text-ink-2">{rangeLabel}</span></div>
                     <TimeRangeSelector bind:startTime bind:endTime {duration} {currentTime} />
                     <p class="mt-3 text-xs text-ink-3">Drag the red handles, or pick a moment below.</p>
                   </section>
+                  <section><h3 class="panel-label mb-3">Output</h3><FormatSelector bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig availableLanguages={info?.subtitleLanguages ?? []} /></section>
                 {/if}
               </div>
               <aside class="min-w-0 space-y-5">
@@ -266,9 +286,6 @@
                   {:else if tab === "chapters"}<MomentsList chapters={info?.chapters ?? []} onselect={selectRange} />
                   {:else}<ViralMoments {...viral} availableLanguages={info?.subtitleLanguages ?? []} downloadedSubtitles={info?.downloadedSubtitles ?? []} hasHeatmap={(info?.heatmap.length ?? 0) > 0} {aiEnabled} onanalyzeai={analyzeAi} onanalyze={analyzeViral} onselect={selectRange} />{/if}
                 </section>
-                {#if duration > 0}
-                  <section class="border-t border-line pt-4"><h3 class="panel-label mb-3">Output</h3><FormatSelector bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig availableLanguages={info?.subtitleLanguages ?? []} /></section>
-                {/if}
               </aside>
             </div>
           {/key}
@@ -284,9 +301,6 @@
       {/if}
     {:else}
       <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
-        {#if view !== "detail"}
-          <button onclick={() => navigate("editor")} class="btn btn-quiet mb-5 lg:hidden">← Editor</button>
-        {/if}
         {#if view === "detail" && activeClip}
           <ClipDetail clip={activeClip} onback={() => navigate("clips")} onqueue={() => navigate("editor")} />
         {:else if view === "queue"}

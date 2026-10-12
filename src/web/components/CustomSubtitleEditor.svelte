@@ -1,8 +1,14 @@
 <script lang="ts">
-  import { type CustomSubtitleConfig, customConfigToPreview } from "$shared/subtitle-styles";
+  import { type CustomSubtitleConfig, customConfigToPreview, customSubtitleFontSize } from "$shared/subtitle-styles";
+  import type { ClipFormat } from "$shared/types";
   import SubtitlePreview from "./SubtitlePreview.svelte";
 
-  let { config = $bindable() }: { config: CustomSubtitleConfig } = $props();
+  let { config = $bindable(), format }: { config: CustomSubtitleConfig; format: ClipFormat } = $props();
+  const sizePx = $derived(customSubtitleFontSize(config, format === "shorts"));
+
+  function setCustomSize(value: number) {
+    if (Number.isFinite(value)) config.fontSize = Math.max(12, Math.min(80, Math.round(value)));
+  }
 
   const FONTS = ["Arial", "Impact", "Helvetica", "Verdana", "Georgia", "Courier New", "Times New Roman"];
   const TEXT_COLORS = ["#ffffff", "#FFD700", "#00ff88", "#FF6B6B", "#00BFFF", "#FF69B4", "#FFA500"];
@@ -13,7 +19,7 @@
   const swatch = (active: boolean) => (active ? "border-accent scale-110" : "border-line hover:border-ink-3");
 </script>
 
-{#snippet choice<T extends string | boolean>(value: T, current: T, label: string, set: (v: T) => void, extra = "")}
+{#snippet choice<T extends string | boolean | number>(value: T, current: T, label: string, set: (v: T) => void, extra = "")}
   <button onclick={() => set(value)} class="flex-1 py-2 rounded-lg text-sm transition-all {toggle(current === value)} {extra}">
     {label}
   </button>
@@ -50,6 +56,12 @@
           {@render choice(size, config.fontSize, size[0].toUpperCase() + size.slice(1), (v) => (config.fontSize = v))}
         {/each}
       </div>
+      <label class="mt-3 block text-xs text-ink-3">Custom size (px)
+        <span class="mt-1 flex items-center gap-2">
+          <input type="range" min={12} max={80} step={1} value={sizePx} oninput={(e) => setCustomSize(Number(e.currentTarget.value))} class="min-w-0 flex-1 accent-accent" />
+          <input type="number" min={12} max={80} step={1} value={sizePx} onchange={(e) => { setCustomSize(e.currentTarget.valueAsNumber); e.currentTarget.value = String(sizePx); }} aria-label="Custom subtitle font size in pixels" class="field w-17 px-2 py-2 text-center font-mono text-sm" />
+        </span>
+      </label>
     </div>
     <div>
       <span class="block text-xs text-ink-3 mb-2">Weight</span>

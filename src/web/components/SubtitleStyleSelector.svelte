@@ -5,10 +5,11 @@
     type CustomSubtitleConfig,
     type SubtitleStyle,
   } from "$shared/subtitle-styles";
+  import type { ClipFormat } from "$shared/types";
   import CustomSubtitleEditor from "./CustomSubtitleEditor.svelte";
   import SubtitlePreview from "./SubtitlePreview.svelte";
 
-  let { style = $bindable(), customConfig = $bindable() }: { style: SubtitleStyle; customConfig: CustomSubtitleConfig } =
+  let { style = $bindable(), customConfig = $bindable(), format }: { style: SubtitleStyle; customConfig: CustomSubtitleConfig; format: ClipFormat } =
     $props();
 
   const keys = Object.keys(SUBTITLE_STYLES) as SubtitleStyle[];
@@ -44,6 +45,6 @@
   </div>
 
   {#if isCustom}
-    <CustomSubtitleEditor bind:config={customConfig} />
+    <CustomSubtitleEditor bind:config={customConfig} {format} />
   {/if}
 </div>

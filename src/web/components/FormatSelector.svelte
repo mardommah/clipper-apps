@@ -55,6 +55,6 @@
   </label>
 
   {#if subtitleLang !== "none"}
-    <SubtitleStyleSelector bind:style={subtitleStyle} bind:customConfig />
+    <SubtitleStyleSelector bind:style={subtitleStyle} bind:customConfig {format} />
   {/if}
 </div>

@@ -8,7 +8,7 @@ const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 const customSubtitleConfig = z.object({
   fontFamily: z.string().regex(/^[A-Za-z0-9 ]{1,40}$/),
-  fontSize: z.enum(["small", "medium", "large"]),
+  fontSize: z.union([z.enum(["small", "medium", "large"]), z.number().int().min(12).max(80)]),
   fontColor: hex,
   bold: z.boolean(),
   outlineColor: hex,

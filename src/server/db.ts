@@ -21,6 +21,17 @@ db.run(`
 `);
 db.run("CREATE INDEX IF NOT EXISTS jobs_status_created ON jobs (status, created_at)");
 
+// Google sign-in sessions. Only the SHA-256 of the cookie token is stored.
+db.run(`
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    email      TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    picture    TEXT,
+    expires_at INTEGER NOT NULL
+  )
+`);
+
 // AI results outlive the 6h subtitle cache: re-analysing a video must not cost tokens again.
 db.run(`
   CREATE TABLE IF NOT EXISTS ai_moments (

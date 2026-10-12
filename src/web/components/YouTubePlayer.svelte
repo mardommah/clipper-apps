@@ -1,15 +1,46 @@
 <script lang="ts">
+  import { SUBTITLE_STYLES, customConfigToPreview, subtitlePreviewLayout, type CustomSubtitleConfig, type SubtitleStyle } from "$shared/subtitle-styles";
+  import { parseSrt, type TranscriptLine } from "$shared/transcript-analyzer";
+  import type { ClipFormat } from "$shared/types";
+  import { formatTime } from "$shared/youtube";
+  import { api } from "../lib/api";
+  import SubtitlePreview from "./SubtitlePreview.svelte";
+
   interface Props {
     videoId: string;
     startTime: number;
     endTime: number;
+    currentTime: number;
+    format: ClipFormat;
+    subtitleLang: string;
+    subtitleStyle: SubtitleStyle;
+    customConfig: CustomSubtitleConfig;
     onready?: (duration: number) => void;
     ontimeupdate?: (time: number) => void;
   }
 
-  let { videoId, startTime, endTime, onready, ontimeupdate }: Props = $props();
+  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, onready, ontimeupdate }: Props = $props();
 
   let playerError = $state("");
+  let playing = $state(false);
+  let videoDuration = $state(0);
+  let cues = $state<TranscriptLine[]>([]);
+  const cue = $derived(cues.find((line) => currentTime >= line.startTime && currentTime < line.endTime));
+  const preview = $derived(subtitleStyle === "custom" ? customConfigToPreview(customConfig) : SUBTITLE_STYLES[subtitleStyle].preview);
+  const layout = $derived(subtitlePreviewLayout(subtitleStyle, format === "shorts", customConfig));
+
+  $effect(() => {
+    const id = videoId;
+    const lang = subtitleLang;
+    cues = [];
+    if (lang === "none") return;
+    let cancelled = false;
+    api.transcript(id, lang).then(
+      ({ srt }) => { if (!cancelled && srt) cues = parseSrt(srt); },
+      () => { /* Style preview remains available when the transcript cannot be fetched. */ }
+    );
+    return () => { cancelled = true; };
+  });
 
   // https://developers.google.com/youtube/iframe_api_reference#onError
   const ERRORS: Record<number, string> = {
@@ -47,6 +78,20 @@
     }, 250);
   }
 
+  function seek(time: number) {
+    player?.seekTo?.(time, true);
+    ontimeupdate?.(time);
+  }
+
+  function togglePlayback() {
+    if (!player) return;
+    if (playing) player.pauseVideo();
+    else {
+      if (endTime > 0 && currentTime >= endTime) seek(startTime);
+      player.playVideo();
+    }
+  }
+
   // Recreate the player only when the video changes.
   $effect(() => {
     const id = videoId;
@@ -60,15 +105,19 @@
       container.replaceChildren(target);
       player = new window.YT.Player(target, {
         videoId: id,
+        width: "100%",
+        height: "100%",
         playerVars: { autoplay: 0, modestbranding: 1, rel: 0 },
         events: {
           onReady: (e: any) => {
             const d = e.target.getDuration();
+            videoDuration = d;
             if (d > 0) onready?.(d);
           },
           onError: (e: any) => (playerError = ERRORS[e.data] ?? `Player error ${e.data}.`),
           onStateChange: (e: any) => {
-            if (e.data === window.YT.PlayerState.PLAYING) track();
+            playing = e.data === window.YT.PlayerState.PLAYING;
+            if (playing) track();
             else clearInterval(interval);
           },
         },
@@ -84,13 +133,44 @@
   });
 
   $effect(() => {
-    if (startTime > 0) player?.seekTo?.(startTime, true);
+    if (startTime > 0) seek(startTime);
   });
 </script>
 
-<div class="aspect-video w-full overflow-hidden rounded-[10px] bg-black">
-  <div bind:this={container} class="w-full h-full"></div>
+<div
+  class="relative mx-auto w-full overflow-hidden rounded-[10px] bg-black {format === 'shorts' ? 'aspect-[9/16] max-w-[360px]' : 'aspect-video'}"
+  style:container-type="size"
+>
+  <div bind:this={container} class={format === "shorts" ? "absolute inset-y-0 left-1/2 w-[316.05%] -translate-x-1/2" : "absolute inset-0"}></div>
+  {#if subtitleLang !== "none"}
+    <SubtitlePreview
+      {preview}
+      fontFamily={layout.fontFamily}
+      fontSize={layout.fontSize}
+      bottomPercent={layout.bottomPercent}
+      text={cue?.text ?? "This is how your subtitle looks"}
+      position={layout.position}
+      overlay
+    />
+    {#if !cue}<span class="pointer-events-none absolute top-2 left-2 z-10 rounded bg-black/70 px-2 py-1 text-[10px] text-white" aria-hidden="true">Style preview · sample text</span>{/if}
+  {/if}
 </div>
+{#if format === "shorts"}
+  <div class="mx-auto mt-3 flex max-w-[360px] items-center gap-3">
+    <button onclick={togglePlayback} class="btn btn-quiet shrink-0" aria-label={playing ? "Pause video preview" : "Play video preview"}>{playing ? "Pause" : "Play"}</button>
+    <input
+      type="range"
+      min={0}
+      max={videoDuration || endTime || 1}
+      step={0.1}
+      value={currentTime}
+      oninput={(e) => seek(Number(e.currentTarget.value))}
+      aria-label="Video preview position"
+      class="min-w-0 flex-1 accent-accent"
+    />
+    <span class="shrink-0 font-mono text-[11px] text-ink-2">{formatTime(currentTime)}</span>
+  </div>
+{/if}
 {#if playerError}
   <p class="mt-2 text-sm text-warn">
     {playerError} Preview unavailable, but you can still clip using the time inputs below.

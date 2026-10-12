@@ -67,3 +67,10 @@ export const TRENDING_CATEGORIES = {
 } as const;
 
 export type TrendingCategory = keyof typeof TRENDING_CATEGORIES;
+
+/** Signed-in Google account. `null` from /api/auth/me means auth is off (AUTH=off). */
+export interface SessionUser {
+  email: string;
+  name: string;
+  picture: string | null;
+}

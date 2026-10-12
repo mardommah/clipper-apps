@@ -46,6 +46,21 @@ export const config = {
     region: env.TRENDING_REGION ?? "ID",
     language: env.TRENDING_LANGUAGE ?? "id", // podcast search relevance language
   },
+  // Google sign-in gates the whole app (fail closed: server refuses to start without it unless AUTH=off).
+  auth: {
+    off: env.AUTH === "off",
+    clientId: env.GOOGLE_CLIENT_ID ?? "",
+    clientSecret: env.GOOGLE_CLIENT_SECRET ?? "", // secret — .env only
+    // Public origin the browser sees (tunnel hostname, or http://localhost:5173 in dev). Builds the OAuth redirect URI.
+    publicUrl: (env.PUBLIC_URL ?? "").replace(/\/$/, ""),
+    allowedEmails: new Set(
+      (env.ALLOWED_EMAILS ?? "")
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean)
+    ),
+    sessionTtlMs: 30 * 24 * 60 * 60 * 1000,
+  },
   // Web Push (optional). Secrets — set in .env only; push is disabled when unset.
   vapid: {
     publicKey: env.VAPID_PUBLIC_KEY ?? "",

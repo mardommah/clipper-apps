@@ -7,6 +7,7 @@ import { config } from "./config";
 import { db } from "./db";
 import { sendPush } from "./push";
 import { pruneAiCache } from "./ai";
+import { pruneSessions } from "./auth";
 
 /**
  * Job queue persisted in SQLite: queued jobs survive restarts, and a job that was
@@ -135,6 +136,7 @@ async function runJob(job: JobView, req: ClipRequest, push: string | null) {
 async function cleanup() {
   q.expire.run({ cutoff: Date.now() - config.clipTtlMs });
   pruneAiCache();
+  pruneSessions();
   await removeOlderThan(config.clipsDir, config.clipTtlMs);
   await removeOlderThan(config.subsDir, config.subsTtlMs);
 }

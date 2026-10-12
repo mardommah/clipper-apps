@@ -1,4 +1,4 @@
-import { mkdir, readdir, rename, rm } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { srtToAss } from "$shared/subtitle-styles";
 import type { ClipRequest } from "$shared/types";
@@ -64,6 +64,40 @@ export async function processClip(
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
+}
+
+const thumbnailJobs = new Map<string, Promise<string | null>>();
+
+/** Render and cache the first video frame for Clips cards, including older clips. */
+export async function clipThumbnail(jobId: string): Promise<string | null> {
+  const imagePath = join(config.clipsDir, `${jobId}.jpg`);
+  if (await Bun.file(imagePath).exists()) return imagePath;
+  const pending = thumbnailJobs.get(jobId);
+  if (pending) return pending;
+
+  const job = (async () => {
+    const videoPath = join(config.clipsDir, `${jobId}.mp4`);
+    if (!(await Bun.file(videoPath).exists())) return null;
+    const tempPath = join(config.clipsDir, `${jobId}.${crypto.randomUUID()}.jpg`);
+    try {
+      await run(
+        ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", videoPath,
+          "-frames:v", "1", "-vf", "scale=320:-2", "-q:v", "3", tempPath],
+        { timeoutMs: 15_000 }
+      );
+      const { atime, mtime } = await stat(videoPath);
+      await utimes(tempPath, atime, mtime); // Expire with the clip, not an hour after first viewing.
+      await rename(tempPath, imagePath);
+      return imagePath;
+    } catch (error) {
+      console.warn(`[clip] thumbnail skipped: ${error instanceof Error ? error.message : error}`);
+      await rm(tempPath, { force: true });
+      return null;
+    }
+  })();
+  thumbnailJobs.set(jobId, job);
+  try { return await job; }
+  finally { thumbnailJobs.delete(jobId); }
 }
 
 /** Fetch SRT, shift to clip-relative time, convert to styled ASS. Subtitle failure is non-fatal. */

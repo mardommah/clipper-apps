@@ -12,6 +12,8 @@ import { aiEnabled, aiMoments } from "./ai";
 import { getTrending, trendingEnabled } from "./trending";
 import { aiRequest, clipRequest, jobQuery, srtQuery, trendingQuery, videoQuery } from "./schema";
 import { getVideoInfo, readCachedSrt } from "./video-info";
+import { clipThumbnail } from "./clip";
+import { assertAuthConfig, authApi, requireAuth } from "./auth";
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : "Unknown error");
 
@@ -103,8 +105,21 @@ const api = new Hono()
     pushPublicKey ? c.json({ publicKey: pushPublicKey }) : c.json({ error: "Push not configured" }, 404)
   );
 
+assertAuthConfig();
+
+// Order matters: /api/auth stays public, everything registered after the guards needs a session.
+// Static files (the app shell) stay public so the sign-in screen can load.
 const app = new Hono()
+  .route("/api/auth", authApi)
+  .use("/api/*", requireAuth)
+  .use("/clips/*", requireAuth)
   .route("/api", api)
+  .get("/clips/:name{[0-9a-f-]{36}\\.jpg}", async (c) => {
+    const id = c.req.param("name").slice(0, -4);
+    const path = await clipThumbnail(id);
+    if (!path) return c.notFound();
+    return new Response(Bun.file(path), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
+  })
   .get("/clips/:name{[0-9a-f-]{36}\\.mp4}", async (c) => {
     const name = c.req.param("name");
     const file = Bun.file(join(config.clipsDir, name));

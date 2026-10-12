@@ -2,7 +2,7 @@ export type SubtitleStyle = "classic" | "boxed" | "karaoke" | "popup" | "outline
 
 export interface CustomSubtitleConfig {
   fontFamily: string;
-  fontSize: "small" | "medium" | "large";
+  fontSize: "small" | "medium" | "large" | number;
   fontColor: string;
   bold: boolean;
   outlineColor: string;
@@ -72,10 +72,10 @@ export const SUBTITLE_STYLES: Record<SubtitleStyle, SubtitleStyleConfig> = {
       fontSize: "1rem",
       fontWeight: "700",
       color: "#ffffff",
-      background: "rgba(0, 0, 0, 0.75)",
+      background: "rgba(0, 0, 0, 0.5)",
       textShadow: "none",
       padding: "6px 16px",
-      borderRadius: "8px",
+      borderRadius: "0",
       textTransform: "none",
       letterSpacing: "normal",
     },
@@ -89,10 +89,10 @@ export const SUBTITLE_STYLES: Record<SubtitleStyle, SubtitleStyleConfig> = {
 
   karaoke: {
     name: "Karaoke",
-    description: "Word-by-word highlight like TikTok",
+    description: "Bold yellow captions",
     preview: {
       fontSize: "1.25rem",
-      fontWeight: "900",
+      fontWeight: "700",
       color: "#FFD700",
       background: "transparent",
       textShadow:
@@ -111,10 +111,10 @@ export const SUBTITLE_STYLES: Record<SubtitleStyle, SubtitleStyleConfig> = {
 
   popup: {
     name: "Pop-up",
-    description: "Large centered word pop-up",
+    description: "Large centered captions",
     preview: {
       fontSize: "1.75rem",
-      fontWeight: "900",
+      fontWeight: "700",
       color: "#ffffff",
       background: "transparent",
       textShadow:
@@ -136,7 +136,7 @@ export const SUBTITLE_STYLES: Record<SubtitleStyle, SubtitleStyleConfig> = {
     description: "Glowing neon outline effect",
     preview: {
       fontSize: "1.25rem",
-      fontWeight: "800",
+      fontWeight: "700",
       color: "#00ff88",
       background: "transparent",
       textShadow:
@@ -186,12 +186,17 @@ function hexToAss(hex: string): string {
 }
 
 /** Generate ASS style string from a CustomSubtitleConfig */
+export function customSubtitleFontSize(config: CustomSubtitleConfig, isShorts: boolean): number {
+  if (typeof config.fontSize === "number") return config.fontSize;
+  const sizes = { small: isShorts ? 22 : 16, medium: isShorts ? 30 : 22, large: isShorts ? 40 : 30 };
+  return sizes[config.fontSize];
+}
+
 export function customConfigToAssStyle(
   config: CustomSubtitleConfig,
   isShorts: boolean
 ): string {
-  const fontSizeMap = { small: isShorts ? 22 : 16, medium: isShorts ? 30 : 22, large: isShorts ? 40 : 30 };
-  const fs = fontSizeMap[config.fontSize];
+  const fs = customSubtitleFontSize(config, isShorts);
   const primary = hexToAss(config.fontColor);
   const outlineCol = hexToAss(config.outlineColor);
   const bold = config.bold ? 1 : 0;
@@ -208,14 +213,14 @@ export function customConfigToAssStyle(
 
 /** Get preview CSS from a CustomSubtitleConfig */
 export function customConfigToPreview(config: CustomSubtitleConfig): SubtitleStyleConfig["preview"] {
-  const fontSizeMap = { small: "0.85rem", medium: "1rem", large: "1.25rem" };
+  const fontSize = customSubtitleFontSize(config, false);
   const hasBg = config.backgroundColor !== "none";
 
   return {
-    fontSize: fontSizeMap[config.fontSize],
+    fontSize: `${fontSize / 22}rem`,
     fontWeight: config.bold ? "700" : "400",
     color: config.fontColor,
-    background: hasBg ? config.backgroundColor + "cc" : "transparent",
+    background: hasBg ? config.backgroundColor + "80" : "transparent",
     textShadow: hasBg
       ? "none"
       : `1px 1px ${config.outlineSize}px ${config.outlineColor}, -1px -1px ${config.outlineSize}px ${config.outlineColor}`,
@@ -273,19 +278,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     const textLines = lines.slice(lines.indexOf(timeLine) + 1);
     const text = textLines.join("\\N");
+    const uppercase = style === "karaoke" || style === "popup" || (style === "custom" && customConfig?.textTransform === "uppercase");
 
-    ass += `Dialogue: 0,${startAss},${endAss},Default,,0,0,0,,${text}\n`;
+    ass += `Dialogue: 0,${startAss},${endAss},Default,,0,0,0,,${uppercase ? text.toUpperCase() : text}\n`;
   }
 
   return ass;
 }
 
 function parseAssStyle(styleStr: string, isShorts: boolean): string {
-  const params: Record<string, string> = {};
-  for (const part of styleStr.split(",")) {
-    const [key, val] = part.split("=");
-    params[key.trim()] = val.trim();
-  }
+  const params = parseAssStyleParams(styleStr);
 
   const fontName = params["FontName"] || "Arial";
   const fontSize = params["FontSize"] || (isShorts ? "28" : "22");
@@ -301,6 +303,30 @@ function parseAssStyle(styleStr: string, isShorts: boolean): string {
   const marginV = params["MarginV"] || "40";
 
   return `${fontName},${fontSize},${primary},${secondary},${outline},${back},${bold},0,0,0,100,100,0,0,${borderStyle},${outlineSize},${shadow},${alignment},20,20,${marginV},1`;
+}
+
+function parseAssStyleParams(styleStr: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const part of styleStr.split(",")) {
+    const [key, val] = part.split("=");
+    params[key.trim()] = val.trim();
+  }
+  return params;
+}
+
+/** Layout used by the video preview, read from the same ASS settings as export. */
+export function subtitlePreviewLayout(style: SubtitleStyle, isShorts: boolean, customConfig?: CustomSubtitleConfig) {
+  const assStyle = style === "custom" && customConfig
+    ? customConfigToAssStyle(customConfig, isShorts)
+    : SUBTITLE_STYLES[style].assStyle({ isShorts });
+  const params = parseAssStyleParams(assStyle);
+  const outputHeight = isShorts ? 1920 : 1080;
+  return {
+    fontFamily: params.FontName ?? "Arial",
+    fontSize: `clamp(8px, ${Number(params.FontSize ?? 22) / outputHeight * 100}cqh, 80px)`,
+    bottomPercent: Number(params.MarginV ?? 40) / outputHeight * 100,
+    position: params.Alignment === "5" ? "center" as const : "bottom" as const,
+  };
 }
 
 function srtTimeToAss(srtTime: string): string {
