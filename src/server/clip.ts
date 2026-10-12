@@ -33,6 +33,9 @@ export async function processClip(
         "-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best",
         "--merge-output-format", "mp4",
         "--force-keyframes-at-cuts",
+        // That cut re-encode otherwise runs with ffmpeg defaults (libx264 medium): a 60 s 1080p
+        // clip outran a 546 s timeout on the i3. Same encoder settings as ffmpegArgs().
+        "--downloader-args", `ffmpeg_o:-c:v libx264 -preset ${config.ffmpegPreset} -crf 23`,
         "-o", "raw.mp4",
         url,
       ],
