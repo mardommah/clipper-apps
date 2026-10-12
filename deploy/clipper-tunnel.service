@@ -1,0 +1,16 @@
+# Cloudflare Tunnel for the clipper. Token comes from .env (TUNNEL_TOKEN), never from this file.
+[Unit]
+Description=Cloudflare Tunnel (clipper)
+After=network-online.target clipper.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mardoket
+EnvironmentFile=/opt/clipper/.env
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

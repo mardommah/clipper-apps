@@ -1,0 +1,217 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. One accent (red) for anything the user acts on, amber only for
+ * warnings and failures, everything else neutral. Mono is reserved for timecodes,
+ * file sizes and ids so numbers read as data.
+ */
+@theme {
+  --color-bg: #0b0c0e;
+  --color-surface: #16181c;
+  --color-surface-2: #1e2127;
+  --color-line: #2a2e36;
+  --color-ink: #f2f3f5;
+  --color-ink-2: #a7aeb9;
+  --color-ink-3: #8a919b;
+  --color-accent: #ff3b2f;
+  --color-accent-soft: #1f110f;
+  --color-accent-ink: #0b0c0e;
+  --color-warn: #e8a33d;
+  --color-warn-soft: #1c1814;
+
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Shared surfaces and controls, so screens stay consistent without repeating long class lists. */
+@layer components {
+  .card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 12px;
+  }
+
+  .panel-label {
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    color: var(--color-ink-3);
+    text-transform: uppercase;
+  }
+
+  .field {
+    width: 100%;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    color: var(--color-ink);
+    padding: 0.75rem 0.875rem;
+    transition: border-color 0.15s ease;
+  }
+
+  .field:hover {
+    border-color: #3a404a;
+  }
+
+  .field:focus {
+    outline: none;
+    border-color: var(--color-accent);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0 1rem;
+    border-radius: 10px;
+    font-weight: 500;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      opacity 0.15s ease;
+  }
+
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+    font-weight: 600;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: #ff5346;
+  }
+
+  .btn-quiet {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+    border: 1px solid var(--color-line);
+  }
+
+  .btn-quiet:hover:not(:disabled) {
+    border-color: #3a404a;
+  }
+
+  /* Selectable tile or chip: output format, subtitle style, moment. */
+  .pick {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    transition:
+      border-color 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  .pick:hover {
+    border-color: #3a404a;
+  }
+
+  .pick-on {
+    background: var(--color-accent-soft);
+    border-color: var(--color-accent);
+  }
+}
+
+/* Keyboard focus stays visible everywhere, including on custom tiles. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Safe area padding for notched devices */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Prevent iOS zoom on input focus (font-size >= 16px) */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+/* Touch-friendly tap targets */
+@media (pointer: coarse) {
+  input[type="range"] {
+    height: 2.5rem;
+  }
+
+  button {
+    min-height: 44px;
+  }
+}
+
+/* Smooth scrolling */
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Custom scrollbar for dark theme */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-line);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a404a;
+}
+
+/* PWA standalone mode adjustments */
+@media (display-mode: standalone) {
+  body {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+}
+
+/* Disable pull-to-refresh in PWA mode */
+@media (display-mode: standalone) {
+  html {
+    overscroll-behavior-y: contain;
+  }
+}
+
+@layer components {
+  .nav-item {
+    display: flex;
+    width: 100%;
+    min-height: 40px;
+    align-items: center;
+    border-radius: 6px;
+    padding: 0 12px;
+    text-align: left;
+    font-size: 13px;
+    color: var(--color-ink-2);
+  }
+
+  .nav-item:hover,
+  .nav-active {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+
+  .nav-active {
+    border-left: 2px solid var(--color-accent);
+  }
+
+  .timeline-motif {
+    height: 22px;
+    background: repeating-linear-gradient(90deg, var(--color-line) 0 1px, transparent 1px 6px);
+    mask-image: linear-gradient(to bottom, transparent 0 4px, #000 4px 16px, transparent 16px);
+    opacity: 0.8;
+  }
+}

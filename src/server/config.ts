@@ -1,0 +1,55 @@
+import { resolve, join } from "node:path";
+
+const env = process.env;
+const dataDir = resolve(env.DATA_DIR ?? "./data");
+
+export const config = {
+  port: Number(env.PORT ?? 3000),
+  // Bind to loopback: cloudflared connects locally, nothing else should.
+  hostname: env.HOST ?? "127.0.0.1",
+  dbPath: join(dataDir, "clipper.db"),
+  clipsDir: join(dataDir, "clips"),
+  subsDir: join(dataDir, "subs"),
+  workDir: join(dataDir, "work"),
+  webDir: resolve(env.WEB_DIR ?? "./dist/web"),
+  // i3-2120 class CPU: one ffmpeg at a time is fastest overall.
+  concurrency: Number(env.CONCURRENCY ?? 1),
+  maxQueue: Number(env.MAX_QUEUE ?? 20),
+  ffmpegPreset: env.FFMPEG_PRESET ?? "veryfast",
+  clipTtlMs: 60 * 60 * 1000,
+  subsTtlMs: 6 * 60 * 60 * 1000,
+  // AI moment analysis via OpenAI-compatible chat APIs, tried in order (primary → fallback).
+  // A provider without credentials is skipped; AI is off when none are configured.
+  ai: {
+    maxConcurrent: 2,
+    cacheTtlMs: Number(env.AI_CACHE_DAYS ?? 30) * 24 * 60 * 60 * 1000,
+    providers: [
+      {
+        name: "sumopod",
+        baseUrl: (env.AI_BASE_URL ?? "https://ai.sumopod.com/v1").replace(/\/$/, ""),
+        model: env.AI_MODEL ?? "MiniMax-M2.7-highspeed",
+        apiKey: env.SUMOPOD_API_KEY ?? "", // secret — .env only
+      },
+      {
+        // Workers AI: 10k neurons/day free.
+        name: "cloudflare",
+        baseUrl: `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID ?? ""}/ai/v1`,
+        model: env.CF_AI_MODEL ?? "@cf/zai-org/glm-4.7-flash",
+        apiKey: env.CF_ACCOUNT_ID ? (env.CF_AI_TOKEN ?? "") : "", // secret — .env only
+      },
+    ].filter((p) => p.apiKey !== ""),
+  },
+  // Trending on the home page via YouTube Data API v3 (optional; off when key unset).
+  // YouTube retired its Trending page, so yt-dlp can't scrape it anymore.
+  youtube: {
+    apiKey: env.YOUTUBE_API_KEY ?? "", // secret — .env only
+    region: env.TRENDING_REGION ?? "ID",
+    language: env.TRENDING_LANGUAGE ?? "id", // podcast search relevance language
+  },
+  // Web Push (optional). Secrets — set in .env only; push is disabled when unset.
+  vapid: {
+    publicKey: env.VAPID_PUBLIC_KEY ?? "",
+    privateKey: env.VAPID_PRIVATE_KEY ?? "",
+    subject: env.VAPID_SUBJECT ?? "mailto:admin@localhost",
+  },
+};

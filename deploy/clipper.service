@@ -1,0 +1,22 @@
+# Edit User and the /opt/clipper paths, then: make service-install
+[Unit]
+Description=YouTube Clipper (Bun + Hono)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mardoket
+WorkingDirectory=/opt/clipper
+EnvironmentFile=-/opt/clipper/.env
+ExecStart=/opt/clipper/dist/clipper
+Restart=on-failure
+RestartSec=5
+# yt-dlp/ffmpeg must be on PATH (pip/pipx installs live in ~/.local/bin).
+Environment=PATH=/home/mardoket/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Keep ffmpeg from starving sshd/cloudflared on a 2-core box.
+Nice=10
+MemoryMax=2.5G
+
+[Install]
+WantedBy=multi-user.target

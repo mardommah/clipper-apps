@@ -1,0 +1,129 @@
+import { join } from "node:path";
+import { Hono, type Context } from "hono";
+import { serveStatic } from "hono/bun";
+import { streamSSE } from "hono/streaming";
+import { zValidator } from "@hono/zod-validator";
+import type { z } from "zod";
+import type { JobView } from "$shared/types";
+import { config } from "./config";
+import { enqueue, getJob, initJobs, isFinal, watchJob } from "./jobs";
+import { pushPublicKey } from "./push";
+import { aiEnabled, aiMoments } from "./ai";
+import { getTrending, trendingEnabled } from "./trending";
+import { aiRequest, clipRequest, jobQuery, srtQuery, trendingQuery, videoQuery } from "./schema";
+import { getVideoInfo, readCachedSrt } from "./video-info";
+
+const errorMessage = (err: unknown) => (err instanceof Error ? err.message : "Unknown error");
+
+// Report the first validation issue as { error } — same shape as every other API error.
+const onInvalid = (result: { success: true } | { success: false; error: z.core.$ZodError }, c: Context) => {
+  if (!result.success) return c.json({ error: result.error.issues[0]?.message ?? "Invalid request" }, 400);
+};
+
+const api = new Hono()
+  .get("/video-info", zValidator("query", videoQuery, onInvalid), async (c) => {
+    try {
+      return c.json(await getVideoInfo(c.req.valid("query").videoId));
+    } catch (err) {
+      return c.json({ error: `Failed to get video info: ${errorMessage(err)}` }, 500);
+    }
+  })
+  // Cached SRT from /video-info; viral analysis runs client-side.
+  .get("/viral-moments", zValidator("query", srtQuery, onInvalid), async (c) => {
+    const { videoId, lang } = c.req.valid("query");
+    const srt = await readCachedSrt(videoId, lang);
+    return c.json(
+      srt
+        ? { srt }
+        : {
+            srt: null,
+            message:
+              "No subtitles found for this language. Try reloading the video or selecting a different language.",
+          }
+    );
+  })
+  .post("/clip", zValidator("json", clipRequest, onInvalid), (c) => {
+    const { push, ...req } = c.req.valid("json");
+    const job = enqueue(req, push);
+    if (!job) return c.json({ error: "Server busy, too many clips queued. Try again later." }, 429);
+    return c.json({ jobId: job.id, status: job.status });
+  })
+  .get("/job", zValidator("query", jobQuery, onInvalid), (c) => {
+    const job = getJob(c.req.valid("query").id);
+    return job ? c.json(job) : c.json({ error: "Job not found" }, 404);
+  })
+  // Live job updates. Stream ends after the final state; the client closes on it too.
+  .get("/job/events", zValidator("query", jobQuery, onInvalid), (c) => {
+    const id = c.req.valid("query").id;
+    if (!getJob(id)) return c.json({ error: "Job not found" }, 404);
+
+    return streamSSE(c, async (stream) => {
+      await new Promise<void>((resolve) => {
+        // Chain writes so the final event is flushed before the stream closes.
+        let writes = Promise.resolve();
+        const send = (job: JobView) => {
+          // A write after client disconnect rejects; onAbort already cleaned up.
+          writes = writes.then(() => stream.writeSSE({ data: JSON.stringify(job) })).catch(() => {});
+          if (isFinal(job)) writes.then(finish);
+        };
+        // Subscribe before reading current state so no update falls in between.
+        const unwatch = watchJob(id, send);
+        // Keep the connection alive through cloudflared / Bun idle timeouts.
+        const ping = setInterval(() => {
+          writes = writes.then(() => stream.writeSSE({ event: "ping", data: "" })).catch(() => {});
+        }, 25_000);
+        const finish = () => {
+          unwatch();
+          clearInterval(ping);
+          resolve();
+        };
+        stream.onAbort(finish);
+        const current = getJob(id);
+        if (current) send(current);
+        else finish();
+      });
+    });
+  })
+  .get("/features", (c) => c.json({ ai: aiEnabled, trending: trendingEnabled }))
+  .get("/trending", zValidator("query", trendingQuery, onInvalid), async (c) => {
+    if (!trendingEnabled) return c.json({ error: "Trending not configured" }, 503);
+    try {
+      return c.json(await getTrending(c.req.valid("query").category));
+    } catch (err) {
+      return c.json({ error: `Failed to load trending: ${errorMessage(err)}` }, 502);
+    }
+  })
+  // Idempotent: first call starts the background analysis, later calls poll its status.
+  .post("/ai-moments", zValidator("json", aiRequest, onInvalid), async (c) => {
+    if (!aiEnabled) return c.json({ error: "AI not configured" }, 503);
+    const { videoId, lang, preferShort, fresh } = c.req.valid("json");
+    return c.json(await aiMoments(videoId, lang, preferShort, fresh));
+  })
+  .get("/push/key", (c) =>
+    pushPublicKey ? c.json({ publicKey: pushPublicKey }) : c.json({ error: "Push not configured" }, 404)
+  );
+
+const app = new Hono()
+  .route("/api", api)
+  .get("/clips/:name{[0-9a-f-]{36}\\.mp4}", async (c) => {
+    const name = c.req.param("name");
+    const file = Bun.file(join(config.clipsDir, name));
+    if (!(await file.exists())) return c.json({ error: "Clip expired or not found" }, 404);
+    return new Response(file, {
+      headers: { "Content-Type": "video/mp4", "Content-Disposition": `attachment; filename="clip_${name}"` },
+    });
+  })
+  // Production: built Svelte app. In dev, Vite serves it and proxies /api + /clips here.
+  .use("/*", serveStatic({ root: config.webDir }));
+
+await initJobs();
+
+export default {
+  port: config.port,
+  hostname: config.hostname,
+  fetch: app.fetch,
+  // /video-info waits on yt-dlp for up to 45s; Bun's default idle timeout is 10s.
+  idleTimeout: 120,
+};
+
+console.log(`[server] http://${config.hostname}:${config.port}`);

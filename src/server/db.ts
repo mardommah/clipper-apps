@@ -1,0 +1,36 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { Database } from "bun:sqlite";
+import { config } from "./config";
+
+mkdirSync(dirname(config.dbPath), { recursive: true });
+
+export const db = new Database(config.dbPath, { create: true, strict: true });
+db.run("PRAGMA journal_mode = WAL");
+db.run(`
+  CREATE TABLE IF NOT EXISTS jobs (
+    id          TEXT PRIMARY KEY,
+    req         TEXT NOT NULL,     -- ClipRequest JSON
+    push        TEXT,              -- PushSubscription JSON, optional
+    status      TEXT NOT NULL,
+    progress    TEXT NOT NULL,
+    error       TEXT,
+    output_path TEXT,
+    created_at  INTEGER NOT NULL
+  )
+`);
+db.run("CREATE INDEX IF NOT EXISTS jobs_status_created ON jobs (status, created_at)");
+
+// AI results outlive the 6h subtitle cache: re-analysing a video must not cost tokens again.
+db.run(`
+  CREATE TABLE IF NOT EXISTS ai_moments (
+    video_id   TEXT NOT NULL,
+    lang       TEXT NOT NULL,
+    mode       TEXT NOT NULL,       -- 'short' | 'long' (different clip lengths requested)
+    provider   TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    moments    TEXT NOT NULL,       -- ViralMoment[] JSON
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (video_id, lang, mode)
+  )
+`);

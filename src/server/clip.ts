@@ -1,0 +1,135 @@
+import { mkdir, readdir, rename, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { srtToAss } from "$shared/subtitle-styles";
+import type { ClipRequest } from "$shared/types";
+import { config } from "./config";
+import { run } from "./run";
+import { youtubeUrl } from "./video-info";
+
+/**
+ * Download segment → (optional) styled subtitles → ffmpeg → clips/<jobId>.mp4.
+ * Output is written in a scratch dir and renamed in, so /clips never serves a partial file.
+ */
+export async function processClip(
+  jobId: string,
+  req: ClipRequest,
+  progress: (msg: string) => void
+): Promise<string> {
+  const workDir = join(config.workDir, jobId);
+  const url = youtubeUrl(req.videoId);
+  const outName = `${jobId}.mp4`;
+
+  await mkdir(workDir, { recursive: true });
+  try {
+    progress("Downloading video segment...");
+    await run(
+      [
+        "yt-dlp",
+        "--download-sections", `*${req.startTime}-${req.endTime}`,
+        "-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best",
+        "--merge-output-format", "mp4",
+        "--force-keyframes-at-cuts",
+        "-o", "raw.mp4",
+        url,
+      ],
+      { timeoutMs: 180_000, cwd: workDir }
+    );
+
+    const hasSubs = req.subtitleLang !== "none" && (await writeSubtitles(workDir, url, req, progress));
+
+    const filters: string[] = [];
+    if (req.format === "shorts") filters.push("crop=ih*9/16:ih:(iw-ih*9/16)/2:0", "scale=1080:1920");
+    // Relative path (cwd = workDir) avoids ffmpeg filter-graph escaping of absolute paths.
+    if (hasSubs) filters.push("ass=subs.ass");
+
+    if (filters.length > 0) {
+      progress("Processing video...");
+      await run(
+        [
+          "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+          "-i", "raw.mp4",
+          "-vf", filters.join(","),
+          "-c:v", "libx264", "-preset", config.ffmpegPreset, "-crf", "23",
+          "-c:a", "aac", "-b:a", "128k",
+          "-movflags", "+faststart",
+          "out.mp4",
+        ],
+        { timeoutMs: 600_000, cwd: workDir }
+      );
+      await rename(join(workDir, "out.mp4"), join(config.clipsDir, outName));
+    } else {
+      await rename(join(workDir, "raw.mp4"), join(config.clipsDir, outName));
+    }
+    return outName;
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+}
+
+/** Fetch SRT, shift to clip-relative time, convert to styled ASS. Subtitle failure is non-fatal. */
+async function writeSubtitles(
+  workDir: string,
+  url: string,
+  req: ClipRequest,
+  progress: (msg: string) => void
+): Promise<boolean> {
+  progress("Downloading subtitles...");
+  try {
+    await run(
+      [
+        "yt-dlp", "--skip-download",
+        "--write-sub", "--write-auto-sub",
+        "--sub-lang", req.subtitleLang,
+        "--sub-format", "srt", "--convert-subs", "srt",
+        "-o", "subs",
+        url,
+      ],
+      { timeoutMs: 30_000, cwd: workDir }
+    );
+    const srtName = (await readdir(workDir)).find((f) => f.endsWith(".srt"));
+    if (!srtName) return false;
+
+    const srt = await Bun.file(join(workDir, srtName)).text();
+    const shifted = shiftSrt(srt, req.startTime);
+    const ass = srtToAss(shifted, req.subtitleStyle, req.format === "shorts", req.customSubtitleConfig);
+    await Bun.write(join(workDir, "subs.ass"), ass);
+    return true;
+  } catch (err) {
+    console.warn(`[clip] subtitles skipped: ${err instanceof Error ? err.message : err}`);
+    return false;
+  }
+}
+
+/** Shift SRT cues by -offset seconds, dropping cues that end before 0. */
+export function shiftSrt(srt: string, offset: number): string {
+  const out: string[] = [];
+  for (const block of srt.trim().split(/\n\n+/)) {
+    const lines = block.split("\n");
+    const t = lines.findIndex((l) => l.includes("-->"));
+    if (t === -1) continue;
+
+    const [startStr, endStr] = lines[t].split("-->");
+    const start = parseSrtTime(startStr.trim()) - offset;
+    const end = parseSrtTime(endStr.trim()) - offset;
+    const text = lines.slice(t + 1);
+    if (end <= 0 || text.length === 0) continue;
+
+    out.push(`${out.length + 1}\n${formatSrtTime(Math.max(0, start))} --> ${formatSrtTime(end)}\n${text.join("\n")}`);
+  }
+  return out.join("\n\n") + "\n";
+}
+
+function parseSrtTime(s: string): number {
+  const m = s.match(/(\d+):(\d+):(\d+)[,.](\d+)/);
+  if (!m) return 0;
+  return +m[1] * 3600 + +m[2] * 60 + +m[3] + +m[4] / 1000;
+}
+
+function formatSrtTime(sec: number): string {
+  const totalMs = Math.round(sec * 1000);
+  const pad = (n: number, w = 2) => String(n).padStart(w, "0");
+  const h = Math.floor(totalMs / 3_600_000);
+  const m = Math.floor((totalMs % 3_600_000) / 60_000);
+  const s = Math.floor((totalMs % 60_000) / 1000);
+  return `${pad(h)}:${pad(m)}:${pad(s)},${pad(totalMs % 1000, 3)}`;
+}

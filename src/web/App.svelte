@@ -1,0 +1,306 @@
+<script lang="ts">
+  import { DEFAULT_CUSTOM_CONFIG, type CustomSubtitleConfig, type SubtitleStyle } from "$shared/subtitle-styles";
+  import { findMoments } from "$shared/moments";
+  import type { ViralMoment } from "$shared/transcript-analyzer";
+  import type { ClipFormat, VideoInfo } from "$shared/types";
+  import { extractVideoId, formatTime } from "$shared/youtube";
+  import ClipButton from "./components/ClipButton.svelte";
+  import ClipDetail from "./components/ClipDetail.svelte";
+  import FormatSelector from "./components/FormatSelector.svelte";
+  import MomentsList from "./components/MomentsList.svelte";
+  import MyClips from "./components/MyClips.svelte";
+  import Spinner from "./components/Spinner.svelte";
+  import TimeRangeSelector from "./components/TimeRangeSelector.svelte";
+  import Trending from "./components/Trending.svelte";
+  import ViralMoments from "./components/ViralMoments.svelte";
+  import YouTubePlayer from "./components/YouTubePlayer.svelte";
+  import { api } from "./lib/api";
+  import { clips } from "./lib/clips.svelte";
+
+  let url = $state("");
+  let error = $state("");
+  let videoId = $state<string | null>(null);
+  let info = $state<VideoInfo | null>(null);
+  let loadingInfo = $state(false);
+  let view = $state<"editor" | "clips" | "queue" | "detail">("editor");
+  let activeClipId = $state<string | null>(null);
+  const activeClip = $derived(clips.find((clip) => clip.id === activeClipId));
+  const runningClips = $derived(clips.filter((clip) => clip.status === "queued" || clip.status === "processing"));
+
+  function openClip(id: string) { activeClipId = id; view = "detail"; window.scrollTo({ top: 0 }); }
+  function navigate(next: "editor" | "clips" | "queue") { view = next; window.scrollTo({ top: 0 }); }
+
+  let duration = $state(0);
+  let startTime = $state(0);
+  let endTime = $state(0);
+  let currentTime = $state(0);
+
+  let format = $state<ClipFormat>("landscape");
+  let subtitleLang = $state("none");
+  let subtitleStyle = $state<SubtitleStyle>("karaoke");
+  let customConfig = $state<CustomSubtitleConfig>({ ...DEFAULT_CUSTOM_CONFIG });
+
+  let tab = $state<"chapters" | "viral">("chapters");
+  let viral = $state<{
+    moments: ViralMoment[];
+    loading: boolean;
+    loadingText?: string;
+    error: string;
+    aiMeta?: { model: string; createdAt: number; cached: boolean };
+  }>({
+    moments: [],
+    loading: false,
+    error: "",
+  });
+
+  let aiEnabled = $state(false);
+  let trendingEnabled = $state(false);
+  api.features().then(
+    (f) => {
+      aiEnabled = f.ai;
+      trendingEnabled = f.trending;
+    },
+    () => {}
+  );
+
+  function submitUrl(e: SubmitEvent) {
+    e.preventDefault();
+    const id = extractVideoId(url);
+    if (!id) {
+      error = "Invalid YouTube URL. Please enter a valid YouTube video link.";
+      return;
+    }
+    openVideo(id);
+  }
+
+  /** From the URL box or a trending card. */
+  async function openVideo(id: string) {
+    error = "";
+    url = `https://www.youtube.com/watch?v=${id}`;
+    window.scrollTo({ top: 0 });
+
+    view = "editor";
+    videoId = id;
+    info = null;
+    duration = startTime = endTime = currentTime = 0;
+    subtitleLang = "none";
+    tab = "chapters";
+    viral = { moments: [], loading: false, error: "" };
+
+    loadingInfo = true;
+    try {
+      const result = await api.videoInfo(id);
+      if (videoId === id) {
+        info = result;
+        // Fallback when the embed can't report a duration (embedding disabled, blocked by an extension).
+        if (duration === 0 && result.duration > 0) duration = endTime = result.duration;
+        // No chapters → replay data / transcript are the only sources of moments; run right away.
+        if (result.chapters.length === 0 && (result.downloadedSubtitles.length > 0 || result.heatmap.length > 0)) {
+          tab = "viral";
+          analyzeViral(result.downloadedSubtitles[0] ?? null);
+        }
+      }
+    } catch (err) {
+      // Player still works without metadata; chapters/subtitles just stay empty.
+      error = (err as Error).message;
+    } finally {
+      loadingInfo = false;
+    }
+  }
+
+  function selectRange(start: number, end: number) {
+    startTime = start;
+    endTime = end;
+  }
+
+  /** lang = null → replay heatmap only (video has no transcript). */
+  async function analyzeViral(lang: string | null) {
+    if (!videoId || !info) return;
+    viral = { moments: [], loading: true, error: "" };
+    try {
+      const srt = lang ? (await api.transcript(videoId, lang)).srt : null;
+      if (lang && !srt && info.heatmap.length === 0) {
+        viral.error = "No subtitles available for this language";
+        return;
+      }
+      viral.moments = findMoments({
+        srt,
+        heatmap: info.heatmap,
+        duration: info.duration,
+        preferShort: format === "shorts",
+      });
+      if (viral.moments.length === 0) viral.error = "No strong viral moments found";
+    } catch (err) {
+      viral.error = err instanceof Error ? err.message : "Analysis failed";
+    } finally {
+      viral.loading = false;
+    }
+  }
+
+  /** Server analyses in the background; poll until done (hour-long transcripts take ~1 min). */
+  /** fresh = bypass the server cache and pay for a new analysis. */
+  async function analyzeAi(lang: string, fresh = false) {
+    if (!videoId) return;
+    const id = videoId;
+    viral = { moments: [], loading: true, loadingText: "AI is reading the transcript (up to ~1-2 min)...", error: "" };
+    try {
+      let sawPending = false;
+      for (let i = 0; i < 100 && videoId === id; i++) {
+        // Only the first call may start a fresh run; follow-up polls just read its status.
+        const res = await api.aiMoments({ videoId: id, lang, preferShort: format === "shorts", fresh: fresh && i === 0 });
+        if (res.status === "pending") sawPending = true;
+        if (res.status === "done") {
+          viral.moments = res.moments;
+          viral.aiMeta = { model: res.model, createdAt: res.createdAt, cached: !sawPending };
+          if (res.moments.length === 0) viral.error = "AI found no strong moments";
+          return;
+        }
+        if (res.status === "error") throw new Error(res.error);
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+      throw new Error("AI analysis timed out");
+    } catch (err) {
+      if (videoId === id) viral.error = err instanceof Error ? err.message : "AI analysis failed";
+    } finally {
+      if (videoId === id) viral.loading = false;
+    }
+  }
+
+  const clipsLabel = $derived(
+    clips.length === 0
+      ? "no clips yet"
+      : `${clips.filter((c) => c.status === "done").length} ready · ${
+          clips.filter((c) => c.status === "queued" || c.status === "processing").length
+        } running`
+  );
+  const clipLabel = $derived(
+    `${format === "shorts" ? "Shorts 1080x1920" : "Landscape 1920x1080"}${
+      subtitleLang === "none" ? "" : ` · ${subtitleLang} subtitles`
+    }`
+  );
+  const rangeLabel = $derived(`${formatTime(startTime)} -> ${formatTime(endTime)} · ${formatTime(endTime - startTime)}`);
+
+  const tabClass = (active: boolean) =>
+    `flex-1 rounded-md px-2 py-2 text-sm transition-colors ${
+      active ? "bg-surface-2 font-semibold text-ink" : "text-ink-3 hover:text-ink-2"
+    }`;
+</script>
+
+<div class="min-h-dvh lg:flex">
+  <aside class="hidden w-[224px] shrink-0 flex-col border-r border-line bg-surface px-3 py-5 lg:flex">
+    <button onclick={() => navigate("editor")} class="flex items-center gap-2 px-2 text-left text-lg font-semibold"><span class="h-5 w-[3px] bg-accent"></span>Clipper</button>
+    <nav aria-label="Main navigation" class="mt-10 space-y-1">
+      <button onclick={() => navigate("editor")} class:nav-active={view === "editor"} class="nav-item">Editor</button>
+      <button onclick={() => navigate("clips")} class:nav-active={view === "clips" || view === "detail"} class="nav-item">Clips</button>
+      <button onclick={() => navigate("queue")} class:nav-active={view === "queue"} class="nav-item">Queue {#if runningClips.length}<span class="ml-auto font-mono text-xs">{runningClips.length}</span>{/if}</button>
+    </nav>
+    <div class="mt-10 border-t border-line pt-5">
+      <p class="panel-label mb-3 px-2">Recent</p>
+      {#each clips.slice(0, 3) as clip (clip.id)}
+        <button onclick={() => openClip(clip.id)} class="block w-full rounded-lg px-2 py-2 text-left hover:bg-surface-2">
+          <span class="block truncate text-xs text-ink">{clip.filename}</span>
+          <span class="font-mono text-[10px] text-ink-3">{clip.label}</span>
+        </button>
+      {/each}
+    </div>
+    <p class="mt-auto border-t border-line px-2 pt-5 text-[11px] leading-relaxed text-ink-3">Encoding on the home PC<br />One job at a time · files kept 1 hour</p>
+  </aside>
+
+  <div class="flex min-h-dvh min-w-0 flex-1 flex-col">
+    {#if view === "editor"}
+      <header class="border-b border-line bg-bg/95 lg:sticky lg:top-0 lg:z-20">
+        <div class="mx-auto w-full max-w-6xl px-4 py-2 sm:py-3">
+          <div class="mb-3 flex items-center justify-between lg:hidden">
+            {#if videoId}
+              <button onclick={() => { videoId = null; info = null; }} class="flex min-w-0 items-center gap-2 text-left text-xs text-ink-2"><span aria-hidden="true" class="text-lg">‹</span><span class="truncate">{info?.title ?? "Editor"}</span></button>
+              <span class="ml-3 shrink-0 font-mono text-[11px] text-ink-3">{duration ? formatTime(duration) : ""}</span>
+            {:else}
+              <span class="flex items-center gap-2 text-[17px] font-semibold"><span class="h-4 w-[3px] bg-accent"></span>Clipper</span>
+              <button onclick={() => navigate("clips")} class="font-mono text-[11px] text-ink-3">{clips.length} clips</button>
+            {/if}
+          </div>
+          <form onsubmit={submitUrl} class="hidden gap-2 sm:flex">
+            <label for="url" class="sr-only">YouTube video link</label>
+            <input id="url" type="text" inputmode="url" bind:value={url} placeholder="youtube.com/watch?v=..." class="field min-w-0 flex-1 font-mono text-sm" />
+            <button disabled={loadingInfo} class="btn btn-quiet shrink-0">{loadingInfo ? "Loading" : "Load video"}</button>
+          </form>
+          {#if error}<p role="alert" class="mt-2 text-xs text-warn">{error}</p>{/if}
+        </div>
+      </header>
+
+      <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-3 sm:py-5" class:pb-24={Boolean(videoId && duration > 0)}>
+        {#if !videoId}
+          <div class="timeline-motif mb-3" aria-hidden="true"></div>
+          <section class="max-w-xl py-1 sm:py-10">
+            <h1 class="text-2xl font-semibold sm:text-3xl">Paste a YouTube link</h1>
+            <p class="mt-2 text-sm leading-relaxed text-ink-2">Trim it, burn subtitles, export as Shorts or landscape.</p>
+            <form onsubmit={submitUrl} class="mt-6 space-y-3 sm:hidden">
+              <label for="mobile-url" class="sr-only">YouTube video link</label>
+              <input id="mobile-url" type="text" inputmode="url" bind:value={url} placeholder="youtube.com/watch?v=..." class="field font-mono text-sm" />
+              <button disabled={loadingInfo} class="btn btn-primary w-full">{loadingInfo ? "Loading" : "Load video"}</button>
+            </form>
+          </section>
+          <MyClips mode="recent" onopen={(clip) => openClip(clip.id)} />
+          {#if trendingEnabled}<Trending onpick={openVideo} />{/if}
+        {:else}
+          {#key videoId}
+            <div class="grid gap-5 md:grid-cols-[minmax(0,1fr)_280px] md:items-start lg:grid-cols-[minmax(0,1fr)_340px]">
+              <div class="min-w-0 space-y-5">
+                {#if info?.title}<h2 class="hidden truncate text-[15px] font-medium text-ink lg:block">{info.title}</h2>{/if}
+                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
+                {#if duration > 0}
+                  <section class="border-b border-line pb-5">
+                    <div class="mb-3 flex items-center justify-between gap-3"><h3 class="panel-label">Clip range</h3><span class="font-mono text-xs text-ink-2">{rangeLabel}</span></div>
+                    <TimeRangeSelector bind:startTime bind:endTime {duration} {currentTime} />
+                    <p class="mt-3 text-xs text-ink-3">Drag the red handles, or pick a moment below.</p>
+                  </section>
+                {/if}
+              </div>
+              <aside class="min-w-0 space-y-5">
+                <section>
+                  <div class="mb-3 flex gap-1 rounded-lg bg-surface-2/60 p-1">
+                    <button onclick={() => (tab = "chapters")} class={tabClass(tab === "chapters")}>Chapters</button>
+                    <button onclick={() => (tab = "viral")} class={tabClass(tab === "viral")}>Viral moments</button>
+                  </div>
+                  {#if loadingInfo}<div class="py-4 text-center text-ink-3"><Spinner class="mx-auto mb-2 h-6 w-6 text-accent" /><p class="text-sm">Reading chapters and captions...</p></div>
+                  {:else if tab === "chapters"}<MomentsList chapters={info?.chapters ?? []} onselect={selectRange} />
+                  {:else}<ViralMoments {...viral} availableLanguages={info?.subtitleLanguages ?? []} downloadedSubtitles={info?.downloadedSubtitles ?? []} hasHeatmap={(info?.heatmap.length ?? 0) > 0} {aiEnabled} onanalyzeai={analyzeAi} onanalyze={analyzeViral} onselect={selectRange} />{/if}
+                </section>
+                {#if duration > 0}
+                  <section class="border-t border-line pt-4"><h3 class="panel-label mb-3">Output</h3><FormatSelector bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig availableLanguages={info?.subtitleLanguages ?? []} /></section>
+                {/if}
+              </aside>
+            </div>
+          {/key}
+        {/if}
+      </main>
+      {#if videoId && duration > 0}
+        <div class="sticky bottom-0 z-20 border-t border-line bg-surface/95 pb-safe backdrop-blur">
+          <div class="mx-auto flex w-full max-w-6xl items-center gap-4 px-4 py-3">
+            <div class="hidden min-w-0 flex-1 sm:block"><p class="truncate text-sm text-ink">{clipLabel}</p><p class="truncate font-mono text-[11px] text-ink-3">{rangeLabel}</p></div>
+            <ClipButton class="w-full sm:w-auto sm:min-w-[260px]" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig }} />
+          </div>
+        </div>
+      {/if}
+    {:else}
+      <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+        {#if view !== "detail"}
+          <button onclick={() => navigate("editor")} class="btn btn-quiet mb-5 lg:hidden">← Editor</button>
+        {/if}
+        {#if view === "detail" && activeClip}
+          <ClipDetail clip={activeClip} onback={() => navigate("clips")} onqueue={() => navigate("editor")} />
+        {:else if view === "queue"}
+          <div class="mb-6 flex items-center justify-between"><h1 class="text-2xl font-semibold">Queue</h1><span class="font-mono text-xs text-ink-3">{runningClips.length} running</span></div>
+          {#if runningClips.length}
+            {#each runningClips as clip (clip.id)}<button onclick={() => openClip(clip.id)} class="card mb-3 block w-full p-4 text-left"><span class="block truncate text-sm font-medium">{clip.filename}</span><span class="mt-1 block text-xs text-ink-2">{clip.progress}</span></button>{/each}
+          {:else}<p class="card p-6 text-sm text-ink-2">No jobs running. Paste a YouTube link to create a clip.</p>{/if}
+        {:else}
+          <div class="mb-5 flex items-center justify-between"><h1 class="text-2xl font-semibold">Clips</h1><span class="font-mono text-xs text-ink-3">{clipsLabel}</span></div>
+          <p class="card mb-5 p-4 text-xs text-ink-2">Files are removed from the server 1 hour after they finish.</p>
+          <MyClips onopen={(clip) => openClip(clip.id)} />
+        {/if}
+      </main>
+    {/if}
+    <footer class="mx-auto w-full max-w-6xl px-4 py-8 text-xs text-ink-3">Personal use only. Finished clips are deleted from the server 1 hour after they are made.</footer>
+  </div>
+</div>

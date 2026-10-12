@@ -1,32 +1,32 @@
 {
-  "name": "clipper-test",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "clipper",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "next lint"
+    "dev": "bun run dev:server & bun run dev:web & wait",
+    "dev:server": "bun --watch src/server/index.ts",
+    "dev:web": "vite",
+    "build": "vite build",
+    "start": "bun src/server/index.ts",
+    "compile": "vite build && bun build --compile --minify src/server/index.ts --outfile dist/clipper",
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit",
+    "test": "bun test"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "dependencies": {
-    "ioredis": "^5.10.1",
-    "next": "^16.2.1",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4",
-    "uuid": "^13.0.0"
+    "@hono/zod-validator": "^0.9.1",
+    "hono": "^4.13.13",
+    "web-push": "^3.6.7",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.2.2",
-    "@types/node": "^25.5.0",
-    "@types/react": "^19.2.14",
-    "@types/uuid": "^10.0.0",
-    "@types/youtube": "^0.1.2",
-    "postcss": "^8.5.8",
-    "tailwindcss": "^4.2.2",
-    "typescript": "^6.0.2"
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/bun": "^1.4.2",
+    "@types/web-push": "^3.6.4",
+    "svelte": "^5.57.2",
+    "svelte-check": "^4.7.6",
+    "tailwindcss": "^4.3.3",
+    "typescript": "~6",
+    "vite": "^8.3.4"
   }
 }

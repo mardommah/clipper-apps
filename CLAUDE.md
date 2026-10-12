@@ -1,40 +1,96 @@
 # YouTube Clipper
 
 ## Stack
-- Next.js 16 (App Router, standalone output)
-- TypeScript, Tailwind CSS v4
-- Redis (ioredis) for job queue
-- yt-dlp + ffmpeg for video processing
+- Bun (runtime, package manager, test runner, `--compile` single binary)
+- Hono API server (`src/server/`) on `Bun.serve`
+- Svelte 5 (runes) + Vite + Tailwind v4 frontend (`src/web/`)
+- zod for request validation
+- yt-dlp + ffmpeg (needs libass) for video processing
+- Runs on a home PC (i3-2120, 4 GB RAM), exposed via Cloudflare Tunnel. No Docker, Redis, nginx, Workers.
+- Migrated from Next.js 16 + React + Redis/worker/nginx Docker stack (2026-10-12). Old code only in git history.
 
-## Architecture (Microservice / Docker)
-- **web** - Next.js frontend + API (submits jobs to Redis)
-- **worker** - Background video processor (yt-dlp + ffmpeg), picks jobs from Redis
-- **redis** - Job queue & cache (brpop-based)
-- **nginx** - Reverse proxy, serves processed clips from shared volume
+## Layout
+- `src/shared/` — imported by server AND web via `$shared/*` alias (tsconfig paths + Vite alias)
+  - `types.ts` (ClipRequest, JobView, VideoInfo, HeatmapPoint), `subtitle-styles.ts`, `transcript-analyzer.ts`, `moments.ts`, `youtube.ts`
+- `src/server/` — `index.ts` (routes), `config.ts` (all env), `jobs.ts` (queue), `db.ts` (bun:sqlite), `push.ts` (Web Push), `clip.ts`, `video-info.ts`, `run.ts`, `schema.ts`
+- `src/web/` — `App.svelte` + `components/*.svelte`, `lib/api.ts` (typed fetch), `lib/clips.svelte.ts` ("My clips" store), `public/` (PWA assets + `sw.js`)
+- `scripts/vapid-keys.ts` — writes Web Push keys into `.env`
+- `deploy/` — systemd units (`clipper.service`, `clipper-tunnel.service`)
 
 ## Key Patterns
-- API `/api/clip` has dual mode: direct (local dev) vs queue (Docker w/ Redis)
-- API `/api/job?id=` polls job status
-- API `/api/video-info?videoId=` fetches chapters + subtitle languages via yt-dlp
-- Subtitles: SRT downloaded → timing adjusted → converted to ASS with style → burned via ffmpeg `ass` filter
-- Subtitle styles defined in `src/lib/subtitle-styles.ts` (classic, boxed, karaoke, popup, outline)
-- Worker processes jobs with concurrency control, outputs to shared `/data/clips/` volume
+- **External commands only via `run()` (`src/server/run.ts`)**: argv array through `Bun.spawn`, never shell strings. Timeout kills process.
+- **All user input validated in `schema.ts`** before reaching yt-dlp/ffmpeg/ASS (videoId regex, lang regex, hex colors, font name charset).
+- SQLite tables (`db.ts`): `jobs`, `ai_moments`.
+- **Background jobs**: `POST /api/clip` returns `{jobId}` immediately; `jobs.ts` processes `CONCURRENCY` (default 1) at a time.
+  - Persisted in SQLite `data/clipper.db` (`jobs` table). On startup, jobs left `processing` are re-queued (work dir wiped, restart from scratch). `MAX_QUEUE` → 429.
+  - `save()` writes DB + fans out to `watchJob()` listeners. Claim job (`status=processing`) synchronously before going async in `pump()`.
+  - TTL cleanup every 10 min: done/error rows + clips after 1h, subs cache after 6h.
+- **Live progress = SSE** `GET /api/job/events?id=`: subscribe first, then send current state; writes chained so final event flushes before close; ping every 25s (cloudflared/Bun idle timeouts). `GET /api/job` kept for one-shot reads.
+- **Client "My clips"** (`lib/clips.svelte.ts`): jobs in localStorage (1h TTL), resumed via EventSource after reload. Auto-download only for jobs started in this page session & tab visible. Local notification (via SW `showNotification`, Android needs it) only when tab hidden and job has no push.
+- **Web Push**: optional, on when `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` set (`make vapid-keys`). Browser sends subscription with `POST /api/clip` (`push` field), stored per job, sent on done/error. `GET /api/push/key` → 404 when disabled. SW only registers in prod build → push only in prod.
+  - **SSRF guard**: push endpoint must be https + host in FCM/Mozilla/Apple/Windows allowlist (`schema.ts` `PUSH_HOSTS`). Never relax — server POSTs to that URL.
+- Clip output written to `data/work/<jobId>/` then `rename`d into `data/clips/` → `/clips/<uuid>.mp4` never serves partial files.
+- ffmpeg runs with `cwd` = work dir and `ass=subs.ass` relative path (avoids filter-graph path escaping).
+- API: `GET /api/video-info?videoId=`, `GET /api/viral-moments?videoId=&lang=` (cached SRT; analysis client-side), `POST /api/clip` → `{jobId}`, `GET /api/job?id=`, `GET /api/job/events?id=` (SSE), `GET /api/push/key`. Errors always `{ error }`.
+- **Subtitle fetching**: download only manual subs + original auto captions (`*-orig`), via `--load-info-json` reuse. NEVER `--all-subs` — it pulls hundreds of machine translations → YouTube 429 → risks IP ban on home IP.
+- `*-orig` SRT files exposed as base lang (`en-orig` → `en`); `readCachedSrt` matches exact then base language.
+- Subtitles: SRT → `shiftSrt` (clip-relative) → `srtToAss` with style → ffmpeg `ass` filter. Custom style via `CustomSubtitleConfig` / `customConfigToAssStyle()`.
+- **Moment detection** (Viral tab, runs client-side; auto-runs when video has no chapters): `findMoments()` in `shared/moments.ts` merges
+  - YouTube "Most replayed" heatmap (`VideoInfo.heatmap` from yt-dlp `heatmap`; only popular videos have it). YouTube normalises to the 0:00 spike → skip first 2 points, re-normalise; peak must be local max, ≥0.6 of max, ≥1.3× median. Window starts 60% of clip length before peak (lead-in).
+  - transcript heuristics (`transcript-analyzer.ts`): EN + ID phrase lists (incl. Jakarta casual / auto-caption spellings "enggak", "gua"), `[tertawa]`/`[applause]` markers → "funny" tag. Titles = actual sentence carrying the signal.
+  - Transcript moment overlapping a replay peak replaces that peak entry (+15, tag "replayed"). Results sorted by score.
+  - Don't add very common fillers ("sebenarnya", "jadi") to phrase lists — they flatten every score.
+- **AI moments** (`server/ai.ts`, "✨ AI" button in Viral tab): OpenAI-compatible chat providers tried in order — Sumopod `MiniMax-M2.7-highspeed` → Cloudflare Workers AI `@cf/zai-org/glm-4.7-flash` (10k neurons/day free; measured ~330 neurons per 75-min video ≈ 30 videos/day). Provider skipped when its key is unset; button hidden when none (`GET /api/features`).
+  - Background + poll: `POST /api/ai-moments` is idempotent (starts once, then returns pending/done/error) — Cloudflare Tunnel kills requests >100s. Max 2 concurrent (credit protection on a public tunnel).
+  - Transcript (~95% of tokens) compacted: `[m:ss] text` ~20s chunks, pure disfluencies (eh/ee/hmm/"apa namanya") + repeated words dropped, laughter markers kept. Keep "kan/ya/apa/gitu" — they carry meaning. Measured saving is small (~4%); cache is the real saver. Reply parse tolerates `<think>` blocks/fences/prose; clip length clamped (keeps the start = hook).
+  - Cached in SQLite `ai_moments` (PK video_id+lang+mode short|long) with provider/model/created_at, kept `AI_CACHE_DAYS` (default 30) — independent of the 6h subtitle cache; pruned in `jobs.ts` cleanup. Cache hit needs no transcript and costs 0 tokens.
+  - `fresh: true` (UI "Re-run AI (fresh)") bypasses the cache on the FIRST call only; polls send `fresh: false`. In `aiMoments()` check `pending` before the cache, else polls during a fresh run return the stale row. A failed fresh run leaves the old row intact.
+  - Client marks result "From cache" when it never saw `pending`.
+  - MiniMax sometimes drifts into Chinese characters → prompt pins output language/script AND `stripCjk` cleans title/reason when the transcript has no CJK (prompt alone wasn't enough).
+- **Trending on home** (`server/trending.ts`, `Trending.svelte`, shown only when no video is open). Focus: Indonesian podcasts. YouTube Data API v3, off when `YOUTUBE_API_KEY` unset (`/api/features` → `trending: false`).
+  - Tabs `podcast` (7 days, default), `podcast-month` (30 days): `search.list q=podcast videoDuration=long order=viewCount` (100 units → cached 2h), then `videos.list` for duration/views/language, then filter by `speaks()` (audio lang, else metadata lang when audio unset/"zxx") — `relevanceLanguage` is only a hint (measured: ~half the results were EN/ES/HI/PT).
+  - Tab `all`: `chart=mostPopular` (1 unit, cached 30 min), Shorts (<3 min) dropped. Measured 2026-10 for ID: category charts (Entertainment, People, Comedy, Sports...) are ~all Shorts and People has 2 videos — don't add them back. YouTube retired the Trending page; `yt-dlp feed/trending` redirects home.
+  - Stale list served on API error. Cards call `openVideo(id)` (same path as the URL box).
+- Svelte state flow: App.svelte owns state, `bind:` down through FormatSelector → SubtitleStyleSelector → CustomSubtitleEditor (`$bindable` props). `SubtitlePreview.svelte` is the shared preview renderer.
+- `Bun.serve` `idleTimeout: 120` — video-info waits on yt-dlp up to 45s (default 10s would cut it).
+- Server binds `127.0.0.1` by default; only cloudflared should reach it.
 
-## Deploy
+## UI / design system (redesign 2026-10-12)
+- Mobile-first. One column under `sm`, editor splits into `lg:grid-cols-[minmax(0,1fr)_340px]` (stage left, moments + output right). No desktop nav rail: the app has no routes, a rail would be dead links.
+- Tokens live in `src/web/app.css` under `@theme` (Tailwind v4): `bg`, `surface`, `surface-2`, `line`, `ink`, `ink-2`, `ink-3`, `accent` (red `#ff3b2f`), `accent-soft`, `accent-ink`, `warn`, `warn-soft`. Use these, not `gray-*`/`blue-*`.
+- One accent only. Red = anything actionable or selected. Amber (`warn`) = failures, limits, blocked states. Nothing else is colored.
+- Fonts: IBM Plex Sans (UI) + IBM Plex Mono, loaded from Google Fonts in `index.html`. Mono is reserved for timecodes, durations, file sizes, ids and status counters.
+- Shared classes in `app.css` `@layer components`: `.card`, `.panel-label`, `.field`, `.btn` + `.btn-primary` / `.btn-quiet`, `.pick` + `.pick-on` (selected tile/chip). Prefer them over re-typing long utility strings.
+- `:focus-visible` outline is global (accent, 2px). Tap targets stay >= 44px (`.btn` has `min-height`).
+- Clip action sits in a sticky bottom bar (`App.svelte`), full width on phones, summary + 260px button from `sm` up.
+- `SubtitleStyleSelector` shows chips plus a preview of the selected style only; six previews at once was noise on a phone.
+- Copy rule: name the cause and the next action in empty/error states, no em dash, no emoji decoration, no invented stats.
+
+## Sharing a finished clip
+- `shareClip()` / `clipUrl()` in `src/web/lib/clips.svelte.ts`; the Share button is in `MyClips.svelte`.
+- Order: `navigator.share({files})` when `navigator.canShare` accepts the file (this is what reaches WhatsApp/Instagram/TikTok on Android and iOS) -> `navigator.share({url})` -> clipboard copy of the URL. `AbortError` (user closed the sheet) is not an error.
+- Desktop browsers usually refuse file shares, so they land on the URL/clipboard path. The app never posts to an account itself, and the URL dies with the file after the 1 hour TTL. Say that in the UI, do not imply direct posting.
+
+## Secrets
+- All config + secrets via env; Bun auto-loads `.env`. Only `.env.example` is tracked.
+- `YOUTUBE_API_KEY` (trending) in `.env` only; restrict it to YouTube Data API v3 in Google Cloud.
+- `SUMOPOD_API_KEY`, `CF_AI_TOKEN` (+ `CF_ACCOUNT_ID`) for AI in `.env` only. Never read `.env` while working — the server loads it.
+- `VAPID_PRIVATE_KEY` (Web Push) in `.env` only; `make vapid-keys` writes it without printing. Rotating it breaks existing subscriptions.
+- `TUNNEL_TOKEN` (Cloudflare Tunnel) lives in `.env` only; `clipper-tunnel.service` reads it via `EnvironmentFile`. No cloudflared config/credentials JSON in repo.
+- `.gitignore` blocks `.env*` (except example), `*.pem`, `*.key`, `.cloudflared/`, `deploy/*.json`.
+
+## Commands (Makefile)
 ```bash
-cp .env.example .env
-docker compose up -d --build
+make install      # bun install
+make dev          # API (bun --watch :3000) + Vite (proxies /api, /clips)
+make check        # svelte-check + tsc (TS pinned ~6: svelte-check lacks TS 7 support)
+make test         # bun test
+make compile      # dist/web + dist/clipper single binary
+make vapid-keys   # Web Push keys → .env
+make service-install  # systemd: clipper + clipper-tunnel (edit User/paths in deploy/*.service first)
+make tunnel       # foreground tunnel using TUNNEL_TOKEN from .env
 ```
 
-## PWA
-- `public/manifest.json` - Web app manifest (installable on mobile)
-- `public/sw.js` - Service worker with stale-while-revalidate caching (skips /api/ and /clips/)
-- Icons generated from `public/icon.svg` (192, 512, apple-touch, favicon)
-- Layout uses Next.js `viewport` export + `appleWebApp` metadata
-- Mobile: safe area insets, 16px font on inputs (prevents iOS zoom), touch-friendly tap targets (44px min)
-
-## Dev (local, tanpa Docker)
-Butuh yt-dlp + ffmpeg installed. Redis TIDAK diperlukan (direct mode).
-```bash
-npm run dev
-```
+## Perf notes (target PC)
+- i3-2120: libx264 `veryfast` default (`FFMPEG_PRESET`). One job at a time.
+- Frontend bundle ~29 KB gzip JS (was React/Next).
