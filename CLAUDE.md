@@ -19,6 +19,8 @@
 
 ## Key Patterns
 - **External commands only via `run()` (`src/server/run.ts`)**: argv array through `Bun.spawn`, never shell strings. Timeout kills process.
+  - Child runs `detached` (own process group). Timeout -> SIGTERM the group, SIGKILL after 5 s; after any exit the group is SIGKILLed and pipes are read with a 5 s cap. Reason: a killed yt-dlp left its ffmpeg holding stdout, `run()` never returned, the only job slot stayed taken and every new clip sat in "Waiting in queue" (2026-10-12, tested in `run.test.ts`).
+  - Clip timeouts scale with length: download 180 s + 6 s per clip second (`--force-keyframes-at-cuts` re-encodes), encode 300 s + 4 s per second.
   - Children get an env allowlist (`PATH`, `HOME`, locale, `TMPDIR`, `XDG_CACHE_HOME`, proxies), never `process.env`: Bun loads `.env` into it, and yt-dlp/ffmpeg/OpenCV parse untrusted media. Add a key there only if a tool truly needs it (tested in `run.test.ts`).
 - **All user input validated in `schema.ts`** before reaching yt-dlp/ffmpeg/ASS (videoId regex, lang regex, hex colors, font name charset).
 - SQLite tables (`db.ts`): `jobs`, `ai_moments`, `sessions`, `user_settings`.

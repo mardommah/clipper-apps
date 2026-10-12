@@ -20,6 +20,9 @@ export async function processClip(
   const url = youtubeUrl(req.videoId);
   const outName = `${jobId}.mp4`;
 
+  // Scale with length: --force-keyframes-at-cuts re-encodes the segment, slow on the i3.
+  const seconds = req.endTime - req.startTime;
+
   await mkdir(workDir, { recursive: true });
   try {
     progress("Downloading video segment...");
@@ -33,7 +36,7 @@ export async function processClip(
         "-o", "raw.mp4",
         url,
       ],
-      { timeoutMs: 180_000, cwd: workDir }
+      { timeoutMs: 180_000 + seconds * 6_000, cwd: workDir }
     );
 
     const hasSubs = req.subtitleLang !== "none" && (await writeSubtitles(workDir, url, req, progress));
@@ -43,7 +46,7 @@ export async function processClip(
 
     if (args) {
       progress("Processing video...");
-      await run(args, { timeoutMs: 600_000, cwd: workDir });
+      await run(args, { timeoutMs: 300_000 + seconds * 4_000, cwd: workDir });
       await rename(join(workDir, "out.mp4"), join(config.clipsDir, outName));
     } else {
       await rename(join(workDir, "raw.mp4"), join(config.clipsDir, outName));
