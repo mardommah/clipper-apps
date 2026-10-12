@@ -60,6 +60,7 @@
   - Tab `all`: `chart=mostPopular` (1 unit, cached 30 min), Shorts (<3 min) dropped. Measured 2026-10 for ID: category charts (Entertainment, People, Comedy, Sports...) are ~all Shorts and People has 2 videos — don't add them back. YouTube retired the Trending page; `yt-dlp feed/trending` redirects home.
   - Stale list served on API error. Cards call `openVideo(id)` (same path as the URL box).
 - Svelte state flow: App.svelte owns state, `bind:` down through FormatSelector → SubtitleStyleSelector → CustomSubtitleEditor (`$bindable` props). `SubtitlePreview.svelte` is the shared preview renderer.
+- **yt-dlp needs deno** (2025+: YouTube JS challenges via `yt_dlp_ejs`; default runtime is deno). Server uses the standalone `yt-dlp_linux` (PyInstaller, bundles ejs) -> it unpacks into `$TMPDIR`, which works because the unit has `PrivateTmp=yes`. Bun must be the `baseline` build on the i3-2120 (no AVX2); `install-deps.sh` picks it. The Makefile prepends `~/.local/bin` to PATH. In `install-deps.sh` never `cmd | grep -q` under `pipefail` (SIGPIPE -> false failure).
 - `Bun.serve` `idleTimeout: 120` — video-info waits on yt-dlp up to 45s (default 10s would cut it).
 - Server binds `127.0.0.1` by default; only cloudflared should reach it.
 
@@ -101,12 +102,15 @@
 - `SUMOPOD_API_KEY`, `CF_AI_TOKEN` (+ `CF_ACCOUNT_ID`) for AI in `.env` only. Never read `.env` while working — the server loads it.
 - `VAPID_PRIVATE_KEY` (Web Push) in `.env` only; `make vapid-keys` writes it without printing. Rotating it breaks existing subscriptions.
 - `GOOGLE_CLIENT_SECRET` in `.env` only. `GOOGLE_CLIENT_ID`, `PUBLIC_URL`, `ALLOWED_EMAILS` also in `.env`.
-- `TUNNEL_TOKEN` (Cloudflare Tunnel) lives in `.env.tunnel` (chmod 600, gitignored via `.env.*`), NOT `.env`: `clipper-tunnel.service` reads only that file, so cloudflared never holds app secrets and the app never holds the tunnel token. Bun does not auto-load `.env.tunnel`. `make check-env` fails if `TUNNEL_TOKEN` is still in `.env`. No cloudflared config/credentials JSON in repo.
+- `TUNNEL_TOKEN` (Cloudflare Tunnel) lives in `.env.tunnel` (chmod 600, gitignored via `.env.*`), NOT `.env`: `clipper-tunnel.service` reads only that file, so cloudflared never holds app secrets and the app never holds the tunnel token. Bun does not auto-load `.env.tunnel`. `make check-env` fails if `TUNNEL_TOKEN` is still in `.env`.
+  - `TUNNEL=existing` (make var, or `export TUNNEL=existing`): the host already runs a `cloudflared.service` (true on the prod box, 2026-10), so just add a public hostname -> `http://127.0.0.1:3000` to that tunnel; no `.env.tunnel`, `service-install` skips `clipper-tunnel`. Never add this host as a second connector of a tunnel whose other connectors live on another machine: connectors are replicas, requests would 502 at random. No cloudflared config/credentials JSON in repo.
 - `.gitignore` blocks `.env*` (except example), `*.pem`, `*.key`, `.cloudflared/`, `deploy/*.json`.
 
 ## Commands (Makefile)
 ```bash
 make install      # bun install
+make install-deps # server deps: ffmpeg (apt) + yt-dlp, deno, bun release binaries -> ~/.local/bin, SHA-256 checked; re-run = update yt-dlp/deno
+make install-autoframe  # install-deps + .venv-face with opencv-python-headless, appends FACE_PYTHON to .env
 make dev          # API (bun --watch :3000) + Vite (proxies /api, /clips)
 make check        # svelte-check + tsc (TS pinned ~6: svelte-check lacks TS 7 support)
 make test         # bun test

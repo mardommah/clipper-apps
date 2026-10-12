@@ -22,12 +22,12 @@ Bun (runtime, tests, single-binary build), Hono API, Svelte 5 + Vite + Tailwind 
 ## Requirements
 
 - [Bun](https://bun.sh) 1.4+
-- `yt-dlp`
+- `yt-dlp` and `deno` (yt-dlp needs a JS runtime for YouTube)
 - `ffmpeg` built with libass (subtitles)
 - `cloudflared` for public access
 - Optional: Python with `opencv-python-headless` for "Follow faces" on Shorts
 
-`make check-deps` verifies all of these.
+`make install-deps` installs them on Debian/Ubuntu (ffmpeg from apt; yt-dlp, deno and bun as checksum-verified release binaries in `~/.local/bin`, no sudo). Re-run it to update yt-dlp when YouTube breaks it. `make install-autoframe` adds the OpenCV venv. `make check-deps` verifies all of these.
 
 ## Quick start (local)
 
@@ -80,7 +80,7 @@ Tuning: `CONCURRENCY` (default 1), `MAX_QUEUE` (20), `FFMPEG_PRESET` (`veryfast`
 
 ## Deploy
 
-The server binds `127.0.0.1:3000`; only `cloudflared` should reach it. Create a tunnel in the Cloudflare Zero Trust dashboard, point its public hostname at `http://127.0.0.1:3000`, and put the token in `.env.tunnel` (not `.env`) as `TUNNEL_TOKEN`, then `chmod 600 .env.tunnel`.
+The server binds `127.0.0.1:3000`; only `cloudflared` should reach it. Create a tunnel in the Cloudflare Zero Trust dashboard, point its public hostname at `http://127.0.0.1:3000`, and put the token in `.env.tunnel` (not `.env`) as `TUNNEL_TOKEN`, then `chmod 600 .env.tunnel`. If the machine already runs `cloudflared` for another app, add a public hostname to that tunnel instead and run make with `TUNNEL=existing` (no `.env.tunnel`, no `clipper-tunnel` service).
 
 Before any deploy, `make check-env` verifies the production `.env` without printing values: sign-in keys set, `TUNNEL_TOKEN` only in `.env.tunnel`, `PUBLIC_URL` on https, no `AUTH=off`.
 
@@ -111,7 +111,9 @@ make test             bun test
 make build            frontend into dist/web
 make start            build + run production server from source
 make compile          dist/web + dist/clipper single binary
-make check-deps       yt-dlp, ffmpeg (libass), optional OpenCV
+make install-deps     install/update ffmpeg, yt-dlp, deno, bun
+make install-autoframe  install-deps + OpenCV venv for "Follow faces"
+make check-deps       yt-dlp, deno, ffmpeg (libass), optional OpenCV
 make check-env        validate production .env
 make vapid-keys       generate Web Push keys into .env
 make deploy-pm2       full deploy under PM2
