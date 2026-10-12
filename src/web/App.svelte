@@ -2,8 +2,9 @@
   import { DEFAULT_CUSTOM_CONFIG, type CustomSubtitleConfig, type SubtitleStyle } from "$shared/subtitle-styles";
   import { findMoments } from "$shared/moments";
   import type { ViralMoment } from "$shared/transcript-analyzer";
-  import type { ClipFormat, VideoInfo } from "$shared/types";
+  import type { ClipFormat, SessionUser, VideoInfo } from "$shared/types";
   import { extractVideoId, formatTime } from "$shared/youtube";
+  import Account from "./components/Account.svelte";
   import ClipButton from "./components/ClipButton.svelte";
   import ClipDetail from "./components/ClipDetail.svelte";
   import FormatSelector from "./components/FormatSelector.svelte";
@@ -16,6 +17,9 @@
   import YouTubePlayer from "./components/YouTubePlayer.svelte";
   import { api } from "./lib/api";
   import { clips } from "./lib/clips.svelte";
+
+  // null when the server runs with AUTH=off.
+  let { user }: { user: SessionUser | null } = $props();
 
   let url = $state("");
   let error = $state("");
@@ -37,6 +41,8 @@
   let currentTime = $state(0);
 
   let format = $state<ClipFormat>("landscape");
+  let cropX = $state(0.5);
+  let autoFrame = $state(true);
   let subtitleLang = $state("none");
   let subtitleStyle = $state<SubtitleStyle>("karaoke");
   let customConfig = $state<CustomSubtitleConfig>({ ...DEFAULT_CUSTOM_CONFIG });
@@ -56,10 +62,12 @@
 
   let aiEnabled = $state(false);
   let trendingEnabled = $state(false);
+  let autoFrameEnabled = $state(false);
   api.features().then(
     (f) => {
       aiEnabled = f.ai;
       trendingEnabled = f.trending;
+      autoFrameEnabled = f.autoFrame;
     },
     () => {}
   );
@@ -85,6 +93,7 @@
     info = null;
     duration = startTime = endTime = currentTime = 0;
     subtitleLang = "none";
+    cropX = 0.5;
     tab = "chapters";
     viral = { moments: [], loading: false, error: "" };
 
@@ -188,7 +197,8 @@
 </script>
 
 <div class="min-h-dvh lg:flex">
-  <aside id="desktop-sidebar" class="hidden shrink-0 flex-col border-r border-line bg-surface py-5 lg:flex {sidebarOpen ? 'w-[224px] px-3' : 'w-16 px-2'}">
+  <!-- Sticky at viewport height so the account block stays on screen on long pages. Scroll only when open: the collapsed avatar menu pops out sideways and overflow would clip it. -->
+  <aside id="desktop-sidebar" class="hidden shrink-0 flex-col border-r border-line bg-surface py-5 lg:sticky lg:top-0 lg:flex lg:h-dvh {sidebarOpen ? 'w-[224px] overflow-y-auto px-3' : 'w-16 px-2'}">
     <div class="flex items-center {sidebarOpen ? 'justify-between' : 'justify-center'}">
       {#if sidebarOpen}<button onclick={() => navigate("editor")} class="flex items-center gap-2 px-2 text-left text-lg font-semibold"><span class="h-5 w-[3px] bg-accent"></span>Clipper</button>{/if}
       <button onclick={() => (sidebarOpen = !sidebarOpen)} aria-controls="desktop-sidebar" aria-expanded={sidebarOpen} aria-label={sidebarOpen ? "Minimize sidebar" : "Expand sidebar"} title={sidebarOpen ? "Minimize sidebar" : "Expand sidebar"} class="flex h-10 w-10 items-center justify-center rounded-lg text-lg text-ink-3 hover:bg-surface-2 hover:text-ink">{sidebarOpen ? "‹" : "›"}</button>
@@ -217,17 +227,21 @@
       {/each}
     </div>
     <p class="mt-auto border-t border-line px-2 pt-5 text-[11px] leading-relaxed text-ink-3">Encoding on the home PC<br />One job at a time · files kept 1 hour</p>{/if}
+    {#if user}<div class="{sidebarOpen ? 'mt-4 border-t border-line pt-4' : 'mt-auto flex justify-center'}"><Account {user} variant={sidebarOpen ? "inline" : "menu-up"} /></div>{/if}
   </aside>
 
   <div class="flex min-h-dvh min-w-0 flex-1 flex-col">
     <header class="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur lg:hidden">
       <div class="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3">
         <button onclick={() => navigate("editor")} class="flex items-center gap-2 text-[17px] font-semibold"><span class="h-4 w-[3px] bg-accent"></span>Clipper</button>
-        {#if view === "editor" && videoId}
-          <button onclick={() => { videoId = null; info = null; }} class="text-xs font-medium text-ink-2">New video</button>
-        {:else}
-          <span class="font-mono text-[11px] text-ink-3">{clipsLabel}</span>
-        {/if}
+        <div class="flex items-center gap-2">
+          {#if view === "editor" && videoId}
+            <button onclick={() => { videoId = null; info = null; }} class="text-xs font-medium text-ink-2">New video</button>
+          {:else}
+            <span class="font-mono text-[11px] text-ink-3">{clipsLabel}</span>
+          {/if}
+          {#if user}<Account {user} />{/if}
+        </div>
       </div>
       <nav aria-label="Main navigation" class="mx-auto flex w-full max-w-6xl gap-1 px-4 pb-2">
         <button onclick={() => navigate("editor")} aria-current={view === "editor" ? "page" : undefined} class="flex-1 rounded-lg px-2 py-2 text-sm {view === 'editor' ? 'bg-surface-2 font-semibold text-ink' : 'text-ink-3'}">Editor</button>
@@ -266,14 +280,14 @@
             <div class="grid gap-5 md:grid-cols-[minmax(0,1fr)_280px] md:items-start lg:grid-cols-[minmax(0,1fr)_340px]">
               <div class="min-w-0 space-y-5">
                 {#if info?.title}<h2 class="truncate text-[15px] font-medium text-ink">{info.title}</h2>{/if}
-                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
+                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
                 {#if duration > 0}
                   <section class="border-b border-line pb-5">
                     <div class="mb-3 flex items-center justify-between gap-3"><h3 class="panel-label">Clip range</h3><span class="font-mono text-xs text-ink-2">{rangeLabel}</span></div>
                     <TimeRangeSelector bind:startTime bind:endTime {duration} {currentTime} />
                     <p class="mt-3 text-xs text-ink-3">Drag the red handles, or pick a moment below.</p>
                   </section>
-                  <section><h3 class="panel-label mb-3">Output</h3><FormatSelector bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig availableLanguages={info?.subtitleLanguages ?? []} /></section>
+                  <section><h3 class="panel-label mb-3">Output</h3><FormatSelector bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig bind:cropX bind:autoFrame {autoFrameEnabled} availableLanguages={info?.subtitleLanguages ?? []} /></section>
                 {/if}
               </div>
               <aside class="min-w-0 space-y-5">
@@ -295,7 +309,7 @@
         <div class="sticky bottom-0 z-20 border-t border-line bg-surface/95 pb-safe backdrop-blur">
           <div class="mx-auto flex w-full max-w-6xl items-center gap-4 px-4 py-3">
             <div class="hidden min-w-0 flex-1 sm:block"><p class="truncate text-sm text-ink">{clipLabel}</p><p class="truncate font-mono text-[11px] text-ink-3">{rangeLabel}</p></div>
-            <ClipButton class="w-full sm:w-auto sm:min-w-[260px]" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig }} />
+            <ClipButton class="w-full sm:w-auto sm:min-w-[260px]" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig }} />
           </div>
         </div>
       {/if}

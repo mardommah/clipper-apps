@@ -34,6 +34,8 @@ export const clipRequest = z
     startTime: z.number().min(0),
     endTime: z.number().positive(),
     format: z.enum(["landscape", "shorts"]).default("landscape"),
+    cropX: z.number().min(0).max(1).default(0.5), // ends up inside an ffmpeg expression
+    autoFrame: z.boolean().default(false),
     subtitleLang: z.union([lang, z.literal("none")]).default("none"),
     subtitleStyle: z.enum(["classic", "boxed", "karaoke", "popup", "outline", "custom"]).default("karaoke"),
     customSubtitleConfig: customSubtitleConfig.optional(),

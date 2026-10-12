@@ -15,11 +15,13 @@
     subtitleLang: string;
     subtitleStyle: SubtitleStyle;
     customConfig: CustomSubtitleConfig;
+    /** Shorts crop centre, 0..1 of frame width. */
+    cropX: number;
     onready?: (duration: number) => void;
     ontimeupdate?: (time: number) => void;
   }
 
-  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, onready, ontimeupdate }: Props = $props();
+  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, onready, ontimeupdate }: Props = $props();
 
   let playerError = $state("");
   let playing = $state(false);
@@ -27,6 +29,12 @@
   let cues = $state<TranscriptLine[]>([]);
   const cue = $derived(cues.find((line) => currentTime >= line.startTime && currentTime < line.endTime));
   const preview = $derived(subtitleStyle === "custom" ? customConfigToPreview(customConfig) : SUBTITLE_STYLES[subtitleStyle].preview);
+  // The 16:9 player is 316.05% of the 9:16 window wide; slide it so the window matches the server crop.
+  const SHORTS_SCALE = 3.1605;
+  const playerLeft = $derived.by(() => {
+    const half = 0.5 / SHORTS_SCALE;
+    return `${(0.5 - Math.min(1 - half, Math.max(half, cropX)) * SHORTS_SCALE) * 100}%`;
+  });
   const layout = $derived(subtitlePreviewLayout(subtitleStyle, format === "shorts", customConfig));
 
   $effect(() => {
@@ -141,7 +149,7 @@
   class="relative mx-auto w-full overflow-hidden rounded-[10px] bg-black {format === 'shorts' ? 'aspect-[9/16] max-w-[360px]' : 'aspect-video'}"
   style:container-type="size"
 >
-  <div bind:this={container} class={format === "shorts" ? "absolute inset-y-0 left-1/2 w-[316.05%] -translate-x-1/2" : "absolute inset-0"}></div>
+  <div bind:this={container} class={format === "shorts" ? "absolute inset-y-0 w-[316.05%]" : "absolute inset-0"} style:left={format === "shorts" ? playerLeft : undefined}></div>
   {#if subtitleLang !== "none"}
     <SubtitlePreview
       {preview}

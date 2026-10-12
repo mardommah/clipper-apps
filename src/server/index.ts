@@ -13,6 +13,7 @@ import { getTrending, trendingEnabled } from "./trending";
 import { aiRequest, clipRequest, jobQuery, srtQuery, trendingQuery, videoQuery } from "./schema";
 import { getVideoInfo, readCachedSrt } from "./video-info";
 import { clipThumbnail } from "./clip";
+import { autoFrameAvailable } from "./autoframe";
 import { assertAuthConfig, authApi, requireAuth } from "./auth";
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : "Unknown error");
@@ -86,7 +87,7 @@ const api = new Hono()
       });
     });
   })
-  .get("/features", (c) => c.json({ ai: aiEnabled, trending: trendingEnabled }))
+  .get("/features", async (c) => c.json({ ai: aiEnabled, trending: trendingEnabled, autoFrame: await autoFrameAvailable() }))
   .get("/trending", zValidator("query", trendingQuery, onInvalid), async (c) => {
     if (!trendingEnabled) return c.json({ error: "Trending not configured" }, 503);
     try {

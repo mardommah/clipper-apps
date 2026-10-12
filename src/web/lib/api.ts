@@ -8,6 +8,8 @@ export type AiStatus =
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
+  // Session expired or revoked: reload lands on the sign-in screen.
+  if (res.status === 401) location.reload();
   const body = await res.json();
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
   return body as T;
@@ -22,7 +24,7 @@ export const api = {
       `/api/viral-moments?videoId=${encodeURIComponent(videoId)}&lang=${encodeURIComponent(lang)}`
     ),
 
-  features: () => request<{ ai: boolean; trending: boolean }>("/api/features"),
+  features: () => request<{ ai: boolean; trending: boolean; autoFrame: boolean }>("/api/features"),
 
   trending: (category: TrendingCategory) =>
     request<{ videos: TrendingVideo[]; region: string; fetchedAt: number }>(`/api/trending?category=${category}`),

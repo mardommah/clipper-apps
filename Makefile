@@ -13,6 +13,7 @@ check-deps: ## Verify yt-dlp + ffmpeg (with libass) are installed
 	@command -v ffmpeg >/dev/null || { echo "ffmpeg not found"; exit 1; }
 	@ffmpeg -hide_banner -filters 2>/dev/null | grep -q ' ass ' || { echo "ffmpeg built without libass (needed for subtitles)"; exit 1; }
 	@echo "yt-dlp $$(yt-dlp --version), $$(ffmpeg -version | head -1)"
+	@$${FACE_PYTHON:-python3} -I -c "import cv2" 2>/dev/null && echo "auto-framing on (OpenCV $$($${FACE_PYTHON:-python3} -I -c 'import cv2; print(cv2.__version__)'))" || echo "auto-framing off: no OpenCV for $${FACE_PYTHON:-python3} (optional, see .env.example)"
 
 dev: check-deps ## Run API (watch) + Vite dev server
 	bun run dev

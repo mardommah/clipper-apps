@@ -10,6 +10,11 @@
     subtitleStyle: SubtitleStyle;
     customConfig: CustomSubtitleConfig;
     availableLanguages: string[];
+    /** Shorts crop centre, 0..1 of frame width. */
+    cropX: number;
+    autoFrame: boolean;
+    /** Server can detect faces (Python + OpenCV installed). */
+    autoFrameEnabled: boolean;
   }
 
   let {
@@ -18,7 +23,12 @@
     subtitleStyle = $bindable(),
     customConfig = $bindable(),
     availableLanguages,
+    cropX = $bindable(),
+    autoFrame = $bindable(),
+    autoFrameEnabled,
   }: Props = $props();
+
+  const following = $derived(autoFrameEnabled && autoFrame);
 
   const FORMATS = [
     { value: "landscape", label: "Landscape", detail: "1920x1080", shape: "w-7 h-4" },
@@ -43,6 +53,39 @@
       </button>
     {/each}
   </div>
+
+  {#if format === "shorts"}
+    <div class="space-y-2">
+      <span class="block text-xs text-ink-3">Framing</span>
+      {#if autoFrameEnabled}
+        <div class="grid grid-cols-2 gap-2">
+          {#each [{ on: true, label: "Follow faces" }, { on: false, label: "Manual" }] as option (option.label)}
+            <button
+              onclick={() => (autoFrame = option.on)}
+              aria-pressed={autoFrame === option.on}
+              class="pick px-2 py-2 text-xs"
+              class:pick-on={autoFrame === option.on}
+              class:font-semibold={autoFrame === option.on}
+              class:text-ink={autoFrame === option.on}
+              class:text-ink-2={autoFrame !== option.on}
+            >
+              {option.label}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      <label class="block">
+        <span class="mb-1 flex justify-between text-xs text-ink-2">
+          <span>{following ? "Position when no face is found" : "Crop position"}</span>
+          <span class="font-mono">{Math.round(cropX * 100)}%</span>
+        </span>
+        <input type="range" min={0} max={1} step={0.01} bind:value={cropX} class="h-8 w-full accent-accent" />
+      </label>
+      {#if following}
+        <p class="text-xs text-ink-3">Faces are found while the clip renders, with one position per camera shot. The preview shows the fallback position.</p>
+      {/if}
+    </div>
+  {/if}
 
   <label class="block">
     <span class="mb-2 block text-xs text-ink-3">Subtitles</span>

@@ -17,6 +17,12 @@ export const config = {
   maxQueue: Number(env.MAX_QUEUE ?? 20),
   ffmpegPreset: env.FFMPEG_PRESET ?? "veryfast",
   clipTtlMs: 60 * 60 * 1000,
+  // Shorts auto-framing (optional): needs a Python with opencv-python-headless. Off when it can't import cv2.
+  autoFrame: {
+    python: env.FACE_PYTHON ?? "python3",
+    script: resolve("./scripts/face_detect.py"),
+    model: resolve("./models/face_detection_yunet_2023mar.onnx"),
+  },
   subsTtlMs: 6 * 60 * 60 * 1000,
   // AI moment analysis via OpenAI-compatible chat APIs, tried in order (primary → fallback).
   // A provider without credentials is skipped; AI is off when none are configured.

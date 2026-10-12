@@ -16,3 +16,6 @@ deploy/*.json
 cert.pem
 # Anthropic CLI / API credentials if ever placed in the project
 .anthropic/
+
+# Optional OpenCV venv for shorts auto-framing
+.venv-face/

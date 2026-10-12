@@ -24,6 +24,8 @@ export function assertAuthConfig() {
     auth.allowedEmails.size === 0 && "ALLOWED_EMAILS",
   ].filter(Boolean);
   if (missing.length) throw new Error(`[auth] missing ${missing.join(", ")} (or set AUTH=off for local dev)`);
+  if (auth.allowedEmails.has("*"))
+    console.warn("[auth] ALLOWED_EMAILS=*: access = Google Console test users. Publishing the consent screen opens the app to every Google account");
 }
 
 const q = {
@@ -44,7 +46,8 @@ export function pruneSessions() {
 const randomToken = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
 const hashToken = (token: string) => new Bun.CryptoHasher("sha256").update(token).digest("hex");
 
-export const isAllowed = (email: string) => auth.allowedEmails.has(email.toLowerCase());
+// "*" = trust Google's own gate: consent screen in Testing mode only lets its test users sign in.
+export const isAllowed = (email: string) => auth.allowedEmails.has("*") || auth.allowedEmails.has(email.toLowerCase());
 
 function sessionUser(c: Context): SessionUser | null {
   const token = getCookie(c, SESSION_COOKIE);

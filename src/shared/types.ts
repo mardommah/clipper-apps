@@ -7,6 +7,10 @@ export interface ClipRequest {
   startTime: number;
   endTime: number;
   format: ClipFormat;
+  /** Shorts: crop centre as a fraction of frame width (0.5 = middle). Fallback when auto-framing finds no face. */
+  cropX?: number;
+  /** Shorts: follow faces per shot. Optional so jobs queued before this field still parse. */
+  autoFrame?: boolean;
   subtitleLang: string;
   subtitleStyle: SubtitleStyle;
   customSubtitleConfig?: CustomSubtitleConfig;

@@ -2,6 +2,7 @@ import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { srtToAss } from "$shared/subtitle-styles";
 import type { ClipRequest } from "$shared/types";
+import { autoFrameAvailable, cropX, planCrop, scanFaces } from "./autoframe";
 import { config } from "./config";
 import { run } from "./run";
 import { youtubeUrl } from "./video-info";
@@ -38,7 +39,10 @@ export async function processClip(
     const hasSubs = req.subtitleLang !== "none" && (await writeSubtitles(workDir, url, req, progress));
 
     const filters: string[] = [];
-    if (req.format === "shorts") filters.push("crop=ih*9/16:ih:(iw-ih*9/16)/2:0", "scale=1080:1920");
+    if (req.format === "shorts") {
+      const x = await shortsCropX(workDir, req, progress);
+      filters.push(`crop=ih*9/16:ih:'${x}':0`, "scale=1080:1920");
+    }
     // Relative path (cwd = workDir) avoids ffmpeg filter-graph escaping of absolute paths.
     if (hasSubs) filters.push("ass=subs.ass");
 
@@ -64,6 +68,22 @@ export async function processClip(
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
+}
+
+/** Crop x for the 9:16 window: face-following when asked and available, else the manual position. */
+async function shortsCropX(workDir: string, req: ClipRequest, progress: (msg: string) => void): Promise<string> {
+  const fallback = req.cropX ?? 0.5;
+  if (req.autoFrame && (await autoFrameAvailable())) {
+    progress("Finding faces...");
+    try {
+      // ~0.5x realtime measured on 2 fast cores; budget 2x realtime for the i3.
+      const scan = await scanFaces(join(workDir, "raw.mp4"), 60_000 + (req.endTime - req.startTime) * 2000);
+      return cropX(planCrop(scan, fallback));
+    } catch (err) {
+      console.warn(`[clip] auto-frame skipped: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+  return cropX([{ start: 0, center: fallback }]);
 }
 
 const thumbnailJobs = new Map<string, Promise<string | null>>();

@@ -12,7 +12,7 @@
 ## Layout
 - `src/shared/` — imported by server AND web via `$shared/*` alias (tsconfig paths + Vite alias)
   - `types.ts` (ClipRequest, JobView, VideoInfo, HeatmapPoint), `subtitle-styles.ts`, `transcript-analyzer.ts`, `moments.ts`, `youtube.ts`
-- `src/server/` — `index.ts` (routes), `config.ts` (all env), `jobs.ts` (queue), `db.ts` (bun:sqlite), `push.ts` (Web Push), `clip.ts`, `video-info.ts`, `run.ts`, `schema.ts`
+- `src/server/` — `index.ts` (routes), `config.ts` (all env), `jobs.ts` (queue), `db.ts` (bun:sqlite), `push.ts` (Web Push), `clip.ts`, `video-info.ts`, `run.ts`, `schema.ts`, `auth.ts` (Google sign-in)
 - `src/web/` — `App.svelte` + `components/*.svelte`, `lib/api.ts` (typed fetch), `lib/clips.svelte.ts` ("My clips" store), `public/` (PWA assets + `sw.js`)
 - `scripts/vapid-keys.ts` — writes Web Push keys into `.env`
 - `deploy/` — systemd units (`clipper.service`, `clipper-tunnel.service`)
@@ -20,7 +20,7 @@
 ## Key Patterns
 - **External commands only via `run()` (`src/server/run.ts`)**: argv array through `Bun.spawn`, never shell strings. Timeout kills process.
 - **All user input validated in `schema.ts`** before reaching yt-dlp/ffmpeg/ASS (videoId regex, lang regex, hex colors, font name charset).
-- SQLite tables (`db.ts`): `jobs`, `ai_moments`.
+- SQLite tables (`db.ts`): `jobs`, `ai_moments`, `sessions`.
 - **Background jobs**: `POST /api/clip` returns `{jobId}` immediately; `jobs.ts` processes `CONCURRENCY` (default 1) at a time.
   - Persisted in SQLite `data/clipper.db` (`jobs` table). On startup, jobs left `processing` are re-queued (work dir wiped, restart from scratch). `MAX_QUEUE` → 429.
   - `save()` writes DB + fans out to `watchJob()` listeners. Claim job (`status=processing`) synchronously before going async in `pump()`.
@@ -35,6 +35,13 @@
 - **Subtitle fetching**: download only manual subs + original auto captions (`*-orig`), via `--load-info-json` reuse. NEVER `--all-subs` — it pulls hundreds of machine translations → YouTube 429 → risks IP ban on home IP.
 - `*-orig` SRT files exposed as base lang (`en-orig` → `en`); `readCachedSrt` matches exact then base language.
 - Subtitles: SRT → `shiftSrt` (clip-relative) → `srtToAss` with style → ffmpeg `ass` filter. Custom style via `CustomSubtitleConfig` / `customConfigToAssStyle()`.
+- **Shorts framing** (`server/autoframe.ts`, `scripts/face_detect.py`, model `models/face_detection_yunet_2023mar.onnx`, added 2026-10-12):
+  - `ClipRequest.cropX` (0..1 crop centre, default 0.5) + `autoFrame`; both optional in the type so old queued jobs still parse. Preview: `YouTubePlayer` slides the 316.05%-wide player via `left` so the 9:16 window matches the server crop.
+  - "Follow faces": Python + OpenCV YuNet via `run()` (`FACE_PYTHON`, default `python3`, always `-I`). Script only reports data (cuts by 64x36 frame diff + faces at 2 fps, frame numbers = ffmpeg `n`); `planCrop()` decides (unit tested): one position per shot, most prominent face present in >=30% of samples, faces <2.5% width ignored, no face -> manual `cropX`.
+  - Crop `x` is one flat per-frame expression `clip(iw*(c0+d1*gte(n,s1)+...)-ow/2,0,iw-ow)` inside single quotes, so one encode and no `sendcmd`.
+  - Optional like AI/trending: `autoFrameAvailable()` (checked once) -> `/api/features.autoFrame`; toggle hidden when off. Scan failure is non-fatal (falls back to manual position).
+  - Measured on the dev box (60 s 1080p): scan 5.8 s on 8 cores, 8.7 s pinned to 2 cores. Not yet measured on the i3; timeout is 60 s + 2x clip length.
+  - Not handled: active-speaker detection, wide two-shot split screen, sources already vertical.
 - **Moment detection** (Viral tab, runs client-side; auto-runs when video has no chapters): `findMoments()` in `shared/moments.ts` merges
   - YouTube "Most replayed" heatmap (`VideoInfo.heatmap` from yt-dlp `heatmap`; only popular videos have it). YouTube normalises to the 0:00 spike → skip first 2 points, re-normalise; peak must be local max, ≥0.6 of max, ≥1.3× median. Window starts 60% of clip length before peak (lead-in).
   - transcript heuristics (`transcript-analyzer.ts`): EN + ID phrase lists (incl. Jakarta casual / auto-caption spellings "enggak", "gua"), `[tertawa]`/`[applause]` markers → "funny" tag. Titles = actual sentence carrying the signal.
@@ -55,6 +62,14 @@
 - `Bun.serve` `idleTimeout: 120` — video-info waits on yt-dlp up to 45s (default 10s would cut it).
 - Server binds `127.0.0.1` by default; only cloudflared should reach it.
 
+## Google sign-in (added 2026-10-12)
+- Whole app gated. `server/auth.ts`: server-side OAuth code flow, no deps. Routes `/api/auth/{login,callback,me,logout}` stay public; `index.ts` registers them BEFORE `requireAuth` on `/api/*` + `/clips/*` (Hono order matters). Static shell stays public so the sign-in screen loads.
+- Auth routes live under `/api/` on purpose: SW skips `/api/`, Vite already proxies it. Redirect URI = `PUBLIC_URL/api/auth/callback`.
+- Fail closed: `assertAuthConfig()` throws at startup without `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PUBLIC_URL`, `ALLOWED_EMAILS`. `AUTH=off` = explicit local-dev bypass (`/api/auth/me` → `{user:null}`). Never use on the tunnel.
+- Allowlist (`ALLOWED_EMAILS`, lowercase compare) checked at callback AND every request. `ALLOWED_EMAILS=*` = delegate to Google Console test users (consent screen must stay in Testing; publishing it opens the app to all Google accounts; startup warns). Opening up must stay an explicit `*`, never an empty value. Always needs `email_verified`. ID token from token endpoint: claims decoded without signature check (OIDC 3.1.3.7, direct TLS), iss/aud/exp still checked (`parseIdToken`, tested).
+- Session: random 32-byte token in `sid` cookie (HttpOnly, SameSite=Lax, Secure when `PUBLIC_URL` is https; tunnel arrives as http so request scheme is useless), only SHA-256 stored in `sessions`, 30 days, pruned in `jobs.ts` cleanup. CSRF relies on SameSite=Lax; logout = plain form POST → 303 `/`.
+- Client: `main.ts` calls `/api/auth/me` first, mounts `Login.svelte` (401 / unreachable) or dynamic-imports `App.svelte` with `user` prop (clips store resumes EventSources on import, so it must not load signed out). `lib/api.ts` reloads on 401. `Account.svelte`: `variant="inline"` (open sidebar, Sign out always visible), `menu-up` (collapsed sidebar avatar popover), `menu-down` (mobile header). Desktop sidebar is `lg:sticky lg:h-dvh` so the account block never sinks below a long page; it scrolls only when open (overflow would clip the collapsed popover). Callback errors arrive as `/?auth=denied|cancelled|failed`.
+
 ## UI / design system (redesign 2026-10-12)
 - Mobile-first. One column under `sm`, editor splits into `lg:grid-cols-[minmax(0,1fr)_340px]` (stage left, moments + output right). No desktop nav rail: the app has no routes, a rail would be dead links.
 - Tokens live in `src/web/app.css` under `@theme` (Tailwind v4): `bg`, `surface`, `surface-2`, `line`, `ink`, `ink-2`, `ink-3`, `accent` (red `#ff3b2f`), `accent-soft`, `accent-ink`, `warn`, `warn-soft`. Use these, not `gray-*`/`blue-*`.
@@ -69,13 +84,14 @@
 ## Sharing a finished clip
 - `shareClip()` / `clipUrl()` in `src/web/lib/clips.svelte.ts`; the Share button is in `MyClips.svelte`.
 - Order: `navigator.share({files})` when `navigator.canShare` accepts the file (this is what reaches WhatsApp/Instagram/TikTok on Android and iOS) -> `navigator.share({url})` -> clipboard copy of the URL. `AbortError` (user closed the sheet) is not an error.
-- Desktop browsers usually refuse file shares, so they land on the URL/clipboard path. The app never posts to an account itself, and the URL dies with the file after the 1 hour TTL. Say that in the UI, do not imply direct posting.
+- Desktop browsers usually refuse file shares, so they land on the URL/clipboard path. The app never posts to an account itself, and the URL dies with the file after the 1 hour TTL. `/clips/*` needs a session, so a shared URL only opens for signed-in allowlisted accounts (file share is unaffected). Say that in the UI, do not imply direct posting.
 
 ## Secrets
 - All config + secrets via env; Bun auto-loads `.env`. Only `.env.example` is tracked.
 - `YOUTUBE_API_KEY` (trending) in `.env` only; restrict it to YouTube Data API v3 in Google Cloud.
 - `SUMOPOD_API_KEY`, `CF_AI_TOKEN` (+ `CF_ACCOUNT_ID`) for AI in `.env` only. Never read `.env` while working — the server loads it.
 - `VAPID_PRIVATE_KEY` (Web Push) in `.env` only; `make vapid-keys` writes it without printing. Rotating it breaks existing subscriptions.
+- `GOOGLE_CLIENT_SECRET` in `.env` only. `GOOGLE_CLIENT_ID`, `PUBLIC_URL`, `ALLOWED_EMAILS` also in `.env`.
 - `TUNNEL_TOKEN` (Cloudflare Tunnel) lives in `.env` only; `clipper-tunnel.service` reads it via `EnvironmentFile`. No cloudflared config/credentials JSON in repo.
 - `.gitignore` blocks `.env*` (except example), `*.pem`, `*.key`, `.cloudflared/`, `deploy/*.json`.
 
