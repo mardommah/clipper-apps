@@ -139,10 +139,10 @@ const api = new Hono()
     settings.put.run({ email: accountKey(c), config: JSON.stringify(config), now: Date.now() });
     return c.json({ config });
   })
-  // YouTube upload: connect/callback/disconnect, then metadata (AI) + upload per finished clip.
+  // YouTube upload: connect/callback/disconnect, then upload per finished clip (title etc. from /clip-metadata).
   .route("/youtube", youtubeOauth)
   .get("/youtube", (c) => c.json({ connected: youtubeUploadEnabled && isConnected(accountKey(c)) }))
-  .post("/youtube/metadata", zValidator("json", clipJobBody, onInvalid), async (c) => {
+  .post("/clip-metadata", zValidator("json", clipJobBody, onInvalid), async (c) => {
     if (!aiEnabled) return c.json({ error: "AI not configured" }, 503);
     const clip = finishedClip(c.req.valid("json").jobId);
     if (!clip) return c.json({ error: "Clip expired or not finished" }, 404);

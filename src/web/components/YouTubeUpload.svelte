@@ -17,21 +17,18 @@
   import { setYoutubeId, type ClipEntry } from "../lib/clips.svelte";
   import Spinner from "./Spinner.svelte";
 
-  let { clip, aiEnabled }: { clip: ClipEntry; aiEnabled: boolean } = $props();
+  /** Title, description and tags come from clip.meta, edited in ClipCaption above. */
+  let { clip }: { clip: ClipEntry } = $props();
 
   let connected = $state<boolean | null>(null);
-  let title = $state("");
-  let description = $state("");
-  let tags = $state("");
   let privacy = $state<YoutubePrivacy>("private");
-  let generating = $state(false);
   let upload = $state<UploadStatus | null>(null);
   let error = $state(returnNotice);
   returnNotice = ""; // show once
   let disposed = false;
 
   const busy = $derived(upload?.status === "pending");
-  const tagList = $derived(tags.split(",").map((t) => t.trim()).filter(Boolean));
+  const title = $derived(clip.meta?.title ?? "");
   const errorText = (err: unknown) => (err instanceof Error ? err.message : "Something went wrong");
 
   api.youtube().then(
@@ -73,26 +70,12 @@
     }
   }
 
-  async function generate() {
-    generating = true;
-    error = "";
-    try {
-      const meta = await api.clipMetadata(clip.id);
-      title = meta.title;
-      description = meta.description;
-      tags = meta.tags.join(", ");
-    } catch (err) {
-      error = errorText(err);
-    } finally {
-      generating = false;
-    }
-  }
-
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     error = "";
     try {
-      follow(await api.uploadToYoutube({ jobId: clip.id, title, description, tags: tagList, privacy }));
+      const { description = "", tags = [] } = clip.meta ?? {};
+      follow(await api.uploadToYoutube({ jobId: clip.id, title, description, tags, privacy }));
     } catch (err) {
       fail(errorText(err));
     }
@@ -136,23 +119,9 @@
     <a class="btn btn-primary mt-3 w-full" href="/api/youtube/connect?clip={clip.id}">Connect YouTube</a>
   {:else}
     <form onsubmit={submit} class="space-y-3">
-      {#if aiEnabled}
-        <button type="button" onclick={generate} disabled={generating} class="btn btn-quiet w-full">
-          {#if generating}<Spinner class="h-4 w-4 text-accent" /> Writing title and description{:else}Write title and description with AI{/if}
-        </button>
-      {/if}
-      <label class="block">
-        <span class="mb-1 flex justify-between text-xs text-ink-2">Title <span class="font-mono text-ink-3">{title.length}/100</span></span>
-        <input bind:value={title} required maxlength="100" class="field" placeholder="What happens in this clip" />
-      </label>
-      <label class="block">
-        <span class="mb-1 block text-xs text-ink-2">Description</span>
-        <textarea bind:value={description} maxlength="5000" rows="5" class="field resize-y"></textarea>
-      </label>
-      <label class="block">
-        <span class="mb-1 block text-xs text-ink-2">Tags, comma separated</span>
-        <input bind:value={tags} class="field" placeholder="podcast, interview" />
-      </label>
+      <p class="text-sm text-ink-2">
+        {#if title}Uploads as <span class="text-ink">{title}</span> with the description and tags above.{:else}Add a title above first.{/if}
+      </p>
       <label class="block">
         <span class="mb-1 block text-xs text-ink-2">Visibility</span>
         <select bind:value={privacy} class="field">

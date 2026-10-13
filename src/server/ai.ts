@@ -3,7 +3,7 @@ import { parseSrt, type ViralMoment } from "$shared/transcript-analyzer";
 import { formatTime, parseTime } from "$shared/youtube";
 import { config } from "./config";
 import { db } from "./db";
-import type { ClipRequest } from "$shared/types";
+import type { ClipMetadata, ClipRequest } from "$shared/types";
 import { readCachedSrt, readCachedTitle } from "./video-info";
 
 /**
@@ -256,13 +256,7 @@ export function toMoments(
   return moments.sort((a, b) => b.score - a.score);
 }
 
-// ── YouTube upload metadata ──────────────────────────────────────────────────
-
-export interface ClipMetadata {
-  title: string;
-  description: string;
-  tags: string[];
-}
+// ── Clip title/description (posting, YouTube upload) ────────────────────────
 
 const metadataReply = z.object({
   title: z.string().min(1),
@@ -273,7 +267,7 @@ const metadataReply = z.object({
 let metadataRunning = 0;
 
 /**
- * Title, description and tags for uploading a finished clip, from the transcript of just
+ * Title, description and tags for posting a finished clip, from the transcript of just
  * that range plus the source video title. Synchronous (a clip transcript is small), with a
  * per-provider timeout so two providers still answer inside the tunnel's 100 s limit.
  */
@@ -289,7 +283,7 @@ export async function clipMetadata(req: ClipRequest): Promise<ClipMetadata> {
   }
 
   const system = [
-    "You write YouTube upload metadata for a short clip cut from a longer video.",
+    "You write the title and description for posting a short clip cut from a longer video (YouTube, TikTok, Instagram).",
     "Title: a hook under 90 characters that is true to the clip. No quotes around it.",
     `Description: 2-4 short sentences about what happens in the clip, then one line of 3-5 relevant hashtags${
       req.format === "shorts" ? " including #Shorts" : ""

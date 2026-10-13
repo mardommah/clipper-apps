@@ -86,6 +86,13 @@ export interface SessionUser {
   picture: string | null;
 }
 
+/** Title, description and tags for posting a clip (AI suggested, user edited). */
+export interface ClipMetadata {
+  title: string;
+  description: string;
+  tags: string[];
+}
+
 export type YoutubePrivacy = "private" | "unlisted" | "public";
 
 /** Upload of a finished clip to the user's YouTube channel. */

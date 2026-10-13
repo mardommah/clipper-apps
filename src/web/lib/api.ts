@@ -1,6 +1,6 @@
 import type { CustomSubtitleConfig } from "$shared/subtitle-styles";
 import type { ViralMoment } from "$shared/transcript-analyzer";
-import type { ClipRequest, JobView, TrendingCategory, TrendingVideo, UploadStatus, VideoInfo, YoutubePrivacy } from "$shared/types";
+import type { ClipMetadata, ClipRequest, JobView, TrendingCategory, TrendingVideo, UploadStatus, VideoInfo, YoutubePrivacy } from "$shared/types";
 
 export type AiStatus =
   | { status: "pending" }
@@ -60,8 +60,9 @@ export const api = {
 
   disconnectYoutube: () => request<{ connected: boolean }>("/api/youtube/disconnect", { method: "POST" }),
 
+  /** AI title/description/tags for a finished clip. */
   clipMetadata: (jobId: string) =>
-    request<{ title: string; description: string; tags: string[] }>("/api/youtube/metadata", {
+    request<ClipMetadata>("/api/clip-metadata", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jobId }),

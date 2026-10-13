@@ -1,4 +1,4 @@
-import type { ClipRequest, JobView } from "$shared/types";
+import type { ClipMetadata, ClipRequest, JobView } from "$shared/types";
 import { formatTime } from "$shared/youtube";
 import { api } from "./api";
 
@@ -16,6 +16,8 @@ export interface ClipEntry extends JobView {
   pushed: boolean;
   /** YouTube video id once uploaded to the user's channel. */
   youtubeId?: string;
+  /** Title/description/tags (AI suggested, user edited); used for copying and for the YouTube upload. */
+  meta?: ClipMetadata;
 }
 
 const KEY = "clipper.clips";
@@ -88,6 +90,13 @@ export function setYoutubeId(id: string, videoId: string) {
   const entry = clips.find((c) => c.id === id);
   if (!entry) return;
   entry.youtubeId = videoId;
+  persist();
+}
+
+export function setMeta(id: string, meta: ClipMetadata) {
+  const entry = clips.find((c) => c.id === id);
+  if (!entry) return;
+  entry.meta = meta;
   persist();
 }
 

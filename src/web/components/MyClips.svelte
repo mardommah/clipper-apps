@@ -88,6 +88,7 @@
             {#if onopen}
               <button onclick={() => onopen?.(clip)} class="block w-full truncate text-left text-sm font-medium text-ink hover:text-accent">{clip.filename}</button>
             {:else}<p class="truncate text-sm font-medium text-ink">{clip.filename}</p>{/if}
+            {#if clip.meta?.title}<p class="truncate text-xs text-ink-2">{clip.meta.title}</p>{/if}
             <p class="truncate text-[11px]" class:text-warn={failed} class:text-ink-3={!failed}>
               {failed ? clip.error : clip.progress}
             </p>
