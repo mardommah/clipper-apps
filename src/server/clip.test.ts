@@ -29,14 +29,16 @@ inside clip
 
 const base = { videoId: "dQw4w9WgXcQ", startTime: 0, endTime: 10, format: "landscape", subtitleLang: "none", subtitleStyle: "classic" } as const;
 
-test("ffmpegArgs serves the download as is when nothing changes", () => {
-  expect(ffmpegArgs(base, null, false)).toBeNull();
-  expect(ffmpegArgs({ ...base, speed: 1 }, null, false)).toBeNull();
+test("ffmpegArgs still re-encodes without filters (raw.mp4 pre-roll is hidden only by an edit list)", () => {
+  const args = ffmpegArgs({ ...base, speed: 1 }, null, false);
+  expect(args).not.toContain("-vf");
+  expect(args).not.toContain("-af");
+  expect(args).toContain("libx264");
 });
 
 test("ffmpegArgs speeds up video after crop and subtitles, audio with atempo", () => {
-  const args = ffmpegArgs({ ...base, format: "shorts", speed: 1.5 }, "clip(iw*(0.5)-ow/2,0,iw-ow)", true)!;
-  expect(args[args.indexOf("-vf") + 1]).toBe("crop=ih*9/16:ih:'clip(iw*(0.5)-ow/2,0,iw-ow)':0,scale=1080:1920,ass=subs.ass,setpts=PTS/1.5");
+  const args = ffmpegArgs({ ...base, format: "shorts", speed: 1.5 }, "clip(iw*(0.5)-ow/2,0,iw-ow)", true);
+  expect(args[args.indexOf("-vf") + 1]).toBe("crop=ih*9/16:ih:'clip(iw*(0.5)-ow/2,0,iw-ow)':0,scale=720:1280,ass=subs.ass,setpts=PTS/1.5");
   expect(args[args.indexOf("-af") + 1]).toBe("atempo=1.5");
   expect(args).toContain("-fpsmax");
 });

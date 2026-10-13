@@ -19,41 +19,35 @@ export async function processClip(
   const workDir = join(config.workDir, jobId);
   const url = youtubeUrl(req.videoId);
   const outName = `${jobId}.mp4`;
-
-  // Scale with length: --force-keyframes-at-cuts re-encodes the segment, slow on the i3.
   const seconds = req.endTime - req.startTime;
 
   await mkdir(workDir, { recursive: true });
   try {
     progress("Downloading video segment...");
+    // Stream copy, no re-encode: the file starts at the keyframe before startTime and an MP4 edit
+    // list hides that pre-roll, so ffmpeg and OpenCV both decode from exactly startTime (measured:
+    // 10 s section = 601 frames in both). ffmpegArgs() then does the clip's only encode; cutting
+    // with --force-keyframes-at-cuts encoded every clip twice on the i3.
+    // H.264 only: plain [ext=mp4] picks AV1, which the OpenCV wheel can't decode and the i3
+    // decodes slowly.
     await run(
       [
         "yt-dlp",
         "--download-sections", `*${req.startTime}-${req.endTime}`,
-        "-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best",
+        "-f", "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[ext=m4a]/best[height<=1080][vcodec^=avc1]/best[height<=1080]/best",
         "--merge-output-format", "mp4",
-        "--force-keyframes-at-cuts",
-        // That cut re-encode otherwise runs with ffmpeg defaults (libx264 medium): a 60 s 1080p
-        // clip outran a 546 s timeout on the i3. Same encoder settings as ffmpegArgs().
-        "--downloader-args", `ffmpeg_o:-c:v libx264 -preset ${config.ffmpegPreset} -crf 23`,
         "-o", "raw.mp4",
         url,
       ],
-      { timeoutMs: 180_000 + seconds * 6_000, cwd: workDir }
+      { timeoutMs: 180_000 + seconds * 2_000, cwd: workDir }
     );
 
     const hasSubs = req.subtitleLang !== "none" && (await writeSubtitles(workDir, url, req, progress));
 
     const cropX = req.format === "shorts" ? await shortsCropX(workDir, req, progress) : null;
-    const args = ffmpegArgs(req, cropX, hasSubs);
-
-    if (args) {
-      progress("Processing video...");
-      await run(args, { timeoutMs: 300_000 + seconds * 4_000, cwd: workDir });
-      await rename(join(workDir, "out.mp4"), join(config.clipsDir, outName));
-    } else {
-      await rename(join(workDir, "raw.mp4"), join(config.clipsDir, outName));
-    }
+    progress("Processing video...");
+    await run(ffmpegArgs(req, cropX, hasSubs), { timeoutMs: 300_000 + seconds * 4_000, cwd: workDir });
+    await rename(join(workDir, "out.mp4"), join(config.clipsDir, outName));
     return outName;
   } finally {
     await rm(workDir, { recursive: true, force: true });
@@ -61,23 +55,25 @@ export async function processClip(
 }
 
 /**
- * ffmpeg argv for raw.mp4 -> out.mp4, or null when the download can be served as is.
+ * ffmpeg argv for raw.mp4 -> out.mp4. Always runs, even with no filters: raw.mp4 is a stream copy
+ * whose pre-roll is hidden only by an edit list, which not every player or upload pipeline honours.
  * Order matters: crop (its `n` matches the face scan) and subtitles (source timing) run before
  * setpts changes the clock, so neither needs rescaling for speed.
  */
-export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: boolean): string[] | null {
+export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: boolean): string[] {
   const speed = req.speed ?? 1;
   const video: string[] = [];
-  if (cropX !== null) video.push(`crop=ih*9/16:ih:'${cropX}':0`, "scale=1080:1920");
+  // 720x1280, not 1080x1920: a 9:16 crop of 1080p is only 608 px wide, so 1080 wide added ~2.25x
+  // the pixels to encode and no detail. ASS PlayRes is virtual, libass scales it to the frame.
+  if (cropX !== null) video.push(`crop=ih*9/16:ih:'${cropX}':0`, "scale=720:1280");
   // Relative path (cwd = workDir) avoids ffmpeg filter-graph escaping of absolute paths.
   if (hasSubs) video.push("ass=subs.ass");
   if (speed !== 1) video.push(`setpts=PTS/${speed}`);
-  if (video.length === 0) return null;
 
   return [
     "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
     "-i", "raw.mp4",
-    "-vf", video.join(","),
+    ...(video.length > 0 ? ["-vf", video.join(",")] : []),
     // 2x on a 60 fps source would be 120 fps, which phones and social apps reject.
     ...(speed !== 1 ? ["-af", `atempo=${speed}`, "-fpsmax", "60"] : []),
     "-c:v", "libx264", "-preset", config.ffmpegPreset, "-crf", "23",

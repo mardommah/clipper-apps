@@ -20,8 +20,10 @@
 ## Key Patterns
 - **External commands only via `run()` (`src/server/run.ts`)**: argv array through `Bun.spawn`, never shell strings. Timeout kills process.
   - Child runs `detached` (own process group). Timeout -> SIGTERM the group, SIGKILL after 5 s; after any exit the group is SIGKILLed and pipes are read with a 5 s cap. Reason: a killed yt-dlp left its ffmpeg holding stdout, `run()` never returned, the only job slot stayed taken and every new clip sat in "Waiting in queue" (2026-10-12, tested in `run.test.ts`).
-  - Clip timeouts scale with length: download 180 s + 6 s per clip second (`--force-keyframes-at-cuts` re-encodes), encode 300 s + 4 s per second.
-  - That yt-dlp cut re-encode gets `--downloader-args ffmpeg_o:-c:v libx264 -preset $FFMPEG_PRESET -crf 23`; without it ffmpeg defaults to libx264 `medium` and a ~60 s 1080p clip hit "yt-dlp timed out after 546s" on the i3 (2026-10-12). Measured 2 cores, 30 s 1080p: 49 s -> 24 s.
+  - **One encode per clip** (2026-10-13): yt-dlp `--download-sections` WITHOUT `--force-keyframes-at-cuts` = stream copy; file starts at the keyframe before `startTime`, MP4 edit list hides the pre-roll, ffmpeg AND OpenCV both decode from exactly `startTime` (measured 601 = 601 frames), so no trim/offset needed and face-scan `n` still matches crop `n`. `ffmpegArgs()` always runs (never serve raw.mp4: edit list not honoured everywhere). Old cut re-encode made every clip encode twice ("yt-dlp timed out after 546s" on the i3, 2026-10-12).
+  - Format pinned to H.264 (`vcodec^=avc1`): plain `[ext=mp4]` picks AV1, which the opencv-python wheel can't decode and the i3 decodes slowly.
+  - Shorts output 720x1280 (9:16 crop of 1080p is only 608 px wide; 1080x1920 was ~2.25x pixels for nothing). Measured 10 s 1080p, 2 cores: Shorts 14.7 s -> 4.0 s, landscape+subs ~13 s -> 6.5 s.
+  - Timeouts scale with length: download 180 s + 2 s per clip second, encode 300 s + 4 s per second.
   - Children get an env allowlist (`PATH`, `HOME`, locale, `TMPDIR`, `XDG_CACHE_HOME`, proxies), never `process.env`: Bun loads `.env` into it, and yt-dlp/ffmpeg/OpenCV parse untrusted media. Add a key there only if a tool truly needs it (tested in `run.test.ts`).
 - **All user input validated in `schema.ts`** before reaching yt-dlp/ffmpeg/ASS (videoId regex, lang regex, hex colors, font name charset).
 - SQLite tables (`db.ts`): `jobs`, `ai_moments`, `sessions`, `user_settings`.
