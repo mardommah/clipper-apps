@@ -7,16 +7,29 @@ import { zValidator } from "@hono/zod-validator";
 import type { z } from "zod";
 import type { JobView } from "$shared/types";
 import { config } from "./config";
-import { enqueue, getJob, initJobs, isFinal, watchJob } from "./jobs";
+import { enqueue, finishedClip, getJob, initJobs, isFinal, watchJob } from "./jobs";
 import { pushPublicKey } from "./push";
-import { aiEnabled, aiMoments } from "./ai";
+import { aiEnabled, aiMoments, clipMetadata } from "./ai";
 import { getTrending, trendingEnabled } from "./trending";
-import { aiRequest, clipRequest, customSubtitleConfig, jobQuery, srtQuery, subtitleStyleBody, trendingQuery, videoQuery } from "./schema";
+import {
+  aiRequest,
+  clipJobBody,
+  clipRequest,
+  customSubtitleConfig,
+  jobQuery,
+  srtQuery,
+  subtitleStyleBody,
+  trendingQuery,
+  uploadQuery,
+  videoQuery,
+  youtubeUpload,
+} from "./schema";
 import { getVideoInfo, readCachedSrt } from "./video-info";
 import { clipThumbnail } from "./clip";
 import { autoFrameAvailable } from "./autoframe";
 import { accountKey, assertAuthConfig, authApi, requireAuth } from "./auth";
 import { db } from "./db";
+import { isConnected, startUpload, uploadStatus, youtubeOauth, youtubeUploadEnabled } from "./youtube";
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : "Unknown error");
 
@@ -97,7 +110,9 @@ const api = new Hono()
       });
     });
   })
-  .get("/features", async (c) => c.json({ ai: aiEnabled, trending: trendingEnabled, autoFrame: await autoFrameAvailable() }))
+  .get("/features", async (c) =>
+    c.json({ ai: aiEnabled, trending: trendingEnabled, autoFrame: await autoFrameAvailable(), youtubeUpload: youtubeUploadEnabled })
+  )
   .get("/trending", zValidator("query", trendingQuery, onInvalid), async (c) => {
     if (!trendingEnabled) return c.json({ error: "Trending not configured" }, 503);
     try {
@@ -123,6 +138,33 @@ const api = new Hono()
     const { config } = c.req.valid("json");
     settings.put.run({ email: accountKey(c), config: JSON.stringify(config), now: Date.now() });
     return c.json({ config });
+  })
+  // YouTube upload: connect/callback/disconnect, then metadata (AI) + upload per finished clip.
+  .route("/youtube", youtubeOauth)
+  .get("/youtube", (c) => c.json({ connected: youtubeUploadEnabled && isConnected(accountKey(c)) }))
+  .post("/youtube/metadata", zValidator("json", clipJobBody, onInvalid), async (c) => {
+    if (!aiEnabled) return c.json({ error: "AI not configured" }, 503);
+    const clip = finishedClip(c.req.valid("json").jobId);
+    if (!clip) return c.json({ error: "Clip expired or not finished" }, 404);
+    try {
+      return c.json(await clipMetadata(clip.req));
+    } catch (err) {
+      return c.json({ error: errorMessage(err) }, 502);
+    }
+  })
+  // Idempotent like /ai-moments: first call starts the upload, GET polls it.
+  .post("/youtube/upload", zValidator("json", youtubeUpload, onInvalid), (c) => {
+    if (!youtubeUploadEnabled) return c.json({ error: "YouTube upload not configured" }, 503);
+    const { jobId, ...meta } = c.req.valid("json");
+    const account = accountKey(c);
+    if (!isConnected(account)) return c.json({ error: "Connect YouTube first" }, 409);
+    const clip = finishedClip(jobId);
+    if (!clip) return c.json({ error: "Clip expired or not finished" }, 404);
+    return c.json(startUpload(account, jobId, clip.outputPath, meta));
+  })
+  .get("/youtube/upload", zValidator("query", uploadQuery, onInvalid), (c) => {
+    const status = uploadStatus(accountKey(c), c.req.valid("query").jobId);
+    return status ? c.json(status) : c.json({ error: "No upload for this clip" }, 404);
   })
   .get("/push/key", (c) =>
     pushPublicKey ? c.json({ publicKey: pushPublicKey }) : c.json({ error: "Push not configured" }, 404)

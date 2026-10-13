@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compactTranscript, parseJson, stripCjk, toMoments } from "./ai";
+import { aiResponse, clipTranscript, compactTranscript, parseJson, stripCjk, toClipMetadata, toMoments } from "./ai";
 
 test("parseJson strips <think> blocks, fences and prose", () => {
   const reply = `<think>looking for {hooks}...</think>
@@ -7,12 +7,12 @@ Here you go:
 \`\`\`json
 {"moments":[{"start":"1:05","end":"1:40","title":"Hook","reason":"Funny","score":"88"}]}
 \`\`\``;
-  const parsed = parseJson(reply);
+  const parsed = parseJson(reply, aiResponse);
   expect(parsed.moments[0]).toEqual({ start: "1:05", end: "1:40", title: "Hook", reason: "Funny", score: 88 });
 });
 
 test("parseJson rejects replies without JSON", () => {
-  expect(() => parseJson("<think>{}</think> sorry, no idea")).toThrow("no JSON");
+  expect(() => parseJson("<think>{}</think> sorry, no idea", aiResponse)).toThrow("no JSON");
 });
 
 test("toMoments clamps clip length and video duration, keeping the start", () => {
@@ -53,4 +53,39 @@ test("compactTranscript: ~20s chunks, drops fillers/caption noise/repeats, keeps
 test("stripCjk removes stray Chinese from Indonesian text", () => {
   expect(stripCjk("Kontroversial:不要 cuma kejar viral")).toBe("Kontroversial: cuma kejar viral");
   expect(stripCjk("Duolingo vs Totok俏: Coopetition")).toBe("Duolingo vs Totok: Coopetition");
+});
+
+test("clipTranscript keeps only cues inside the clip and drops caption noise", () => {
+  const srt = `1
+00:00:01,000 --> 00:00:04,000
+before
+
+2
+00:00:10,000 --> 00:00:13,000
+[Musik] jadi jadi intinya
+
+3
+00:00:14,000 --> 00:00:18,000
+eh kita mulai
+
+4
+00:00:30,000 --> 00:00:33,000
+after`;
+  expect(clipTranscript(srt, 9, 20)).toBe("jadi intinya kita mulai");
+});
+
+test("toClipMetadata fits YouTube limits and strips forbidden characters", () => {
+  const meta = toClipMetadata(
+    {
+      title: `"${"Judul <seru> ".repeat(20)}"`,
+      description: "Deskripsi 中文 <b>tebal</b>",
+      tags: ["#podcast", "podcast", "a,b", "", "x".repeat(101), ...Array.from({ length: 60 }, (_, i) => `tag nomor ${i}`)],
+    },
+    false
+  );
+  expect(meta.title.length).toBeLessThanOrEqual(100);
+  expect(meta.title).not.toMatch(/[<>"]/);
+  expect(meta.description).toBe("Deskripsi btebal/b");
+  expect(meta.tags.slice(0, 2)).toEqual(["podcast", "a b"]);
+  expect(meta.tags.join(",").length).toBeLessThanOrEqual(500);
 });

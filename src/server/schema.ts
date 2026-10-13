@@ -64,3 +64,21 @@ export const aiRequest = z.object({
 export const trendingQuery = z.object({
   category: z.enum(Object.keys(TRENDING_CATEGORIES) as [TrendingCategory, ...TrendingCategory[]]).default("podcast"),
 });
+
+// YouTube rejects < and > in titles, descriptions and tags.
+const ytText = (max: number) =>
+  z.string().trim().max(max).refine((s) => !/[<>]/.test(s), "YouTube does not allow < or > in titles, descriptions or tags");
+
+export const clipJobBody = z.object({ jobId: z.uuid() });
+export const uploadQuery = z.object({ jobId: z.uuid() });
+export const youtubeUpload = z.object({
+  jobId: z.uuid(),
+  title: ytText(100).pipe(z.string().min(1, "Title is required")),
+  description: ytText(5000).default(""),
+  tags: z
+    .array(ytText(100).pipe(z.string().min(1)))
+    .max(30)
+    .default([])
+    .refine((t) => t.join(",").length <= 500, "Tags are too long (500 characters in total)"),
+  privacy: z.enum(["private", "unlisted", "public"]).default("private"),
+});

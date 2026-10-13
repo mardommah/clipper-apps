@@ -32,6 +32,9 @@ const q = {
   next: db.query<{ id: string; req: string; push: string | null }, []>(
     "SELECT id, req, push FROM jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1"
   ),
+  finished: db.query<{ req: string; outputPath: string }, { id: string }>(
+    "SELECT req, output_path AS outputPath FROM jobs WHERE id = $id AND status = 'done' AND output_path IS NOT NULL"
+  ),
   queued: db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM jobs WHERE status = 'queued'"),
   save: db.query(
     "UPDATE jobs SET status = $status, progress = $progress, error = $error, output_path = $outputPath WHERE id = $id"
@@ -66,6 +69,12 @@ export function enqueue(req: ClipRequest, push?: object): JobView | null {
 export function getJob(id: string): JobView | null {
   const row = q.get.get({ id });
   return row ? toView(row) : null;
+}
+
+/** Request + output file of a finished clip, null while running, failed or expired. */
+export function finishedClip(id: string): { req: ClipRequest; outputPath: string } | null {
+  const row = q.finished.get({ id });
+  return row ? { req: JSON.parse(row.req), outputPath: join(config.clipsDir, row.outputPath) } : null;
 }
 
 /** Subscribe to a job's updates; returns the unsubscribe function. */

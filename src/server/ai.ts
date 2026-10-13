@@ -3,7 +3,8 @@ import { parseSrt, type ViralMoment } from "$shared/transcript-analyzer";
 import { formatTime, parseTime } from "$shared/youtube";
 import { config } from "./config";
 import { db } from "./db";
-import { readCachedSrt } from "./video-info";
+import type { ClipRequest } from "$shared/types";
+import { readCachedSrt, readCachedTitle } from "./video-info";
 
 /**
  * AI clip picking over the cached transcript, via OpenAI-compatible chat APIs.
@@ -131,7 +132,7 @@ const aiMoment = z.object({
   reason: z.string().default(""),
   score: z.coerce.number().min(0).max(100).default(70),
 });
-const aiResponse = z.object({ moments: z.array(aiMoment) });
+export const aiResponse = z.object({ moments: z.array(aiMoment) });
 
 async function analyze(
   srt: string,
@@ -154,17 +155,29 @@ async function analyze(
     { role: "user", content: `Transcript:\n${text}` },
   ];
 
-  // Primary first; any failure (network, HTTP error, quota, unparseable reply) falls through.
+  const { result: moments, provider, model } = await firstReply(messages, (content) => {
+    const moments = toMoments(parseJson(content, aiResponse), duration, minLen, maxLen).map((m) =>
+      CJK.test(text) ? m : { ...m, title: stripCjk(m.title), preview: stripCjk(m.preview) }
+    );
+    if (moments.length === 0) throw new Error("no usable moments in reply");
+    return moments;
+  });
+  console.log(`[ai] ${provider}/${model}: ${moments.length} moments`);
+  return { moments, provider, model };
+}
+
+type Message = { role: string; content: string };
+
+/** Primary first; any failure (network, HTTP error, quota, unparseable reply) falls through. */
+async function firstReply<T>(
+  messages: Message[],
+  parse: (content: string) => T,
+  opts?: ChatOptions
+): Promise<{ result: T; provider: string; model: string }> {
   const errors: string[] = [];
   for (const provider of config.ai.providers) {
     try {
-      const content = await chat(provider, messages);
-      const moments = toMoments(parseJson(content), duration, minLen, maxLen).map((m) =>
-        CJK.test(text) ? m : { ...m, title: stripCjk(m.title), preview: stripCjk(m.preview) }
-      );
-      if (moments.length === 0) throw new Error("no usable moments in reply");
-      console.log(`[ai] ${provider.name}/${provider.model}: ${moments.length} moments`);
-      return { moments, provider: provider.name, model: provider.model };
+      return { result: parse(await chat(provider, messages, opts)), provider: provider.name, model: provider.model };
     } catch (err) {
       const msg = `${provider.name}: ${err instanceof Error ? err.message : err}`;
       console.warn(`[ai] ${msg}`);
@@ -174,9 +187,15 @@ async function analyze(
   throw new Error(`All AI providers failed — ${errors.join("; ")}`);
 }
 
+interface ChatOptions {
+  timeoutMs?: number;
+  maxTokens?: number;
+}
+
 async function chat(
   provider: (typeof config.ai.providers)[number],
-  messages: { role: string; content: string }[]
+  messages: Message[],
+  { timeoutMs = 180_000, maxTokens = 8000 }: ChatOptions = {}
 ): Promise<string> {
   const res = await fetch(`${provider.baseUrl}/chat/completions`, {
     method: "POST",
@@ -184,10 +203,10 @@ async function chat(
     body: JSON.stringify({
       model: provider.model,
       messages,
-      max_tokens: 8000, // reasoning models spend a good part of this thinking
+      max_tokens: maxTokens, // reasoning models spend a good part of this thinking
       temperature: 0.4,
     }),
-    signal: AbortSignal.timeout(180_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
@@ -200,12 +219,12 @@ export const stripCjk = (s: string) =>
   s.replace(new RegExp(`${CJK.source}+`, "g"), " ").replace(/\s+([,.!?:])/g, "$1").replace(/\s+/g, " ").trim();
 
 /** Tolerates <think> blocks, ``` fences and prose around the JSON object. */
-export function parseJson(content: string): z.infer<typeof aiResponse> {
+export function parseJson<S extends z.ZodType>(content: string, schema: S): z.infer<S> {
   const cleaned = content.replace(/<think>[\s\S]*?<\/think>/g, "");
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
   if (start === -1 || end <= start) throw new Error("AI reply contained no JSON");
-  return aiResponse.parse(JSON.parse(cleaned.slice(start, end + 1)));
+  return schema.parse(JSON.parse(cleaned.slice(start, end + 1)));
 }
 
 export function toMoments(
@@ -235,4 +254,96 @@ export function toMoments(
   }
   // Models don't reliably keep "best first".
   return moments.sort((a, b) => b.score - a.score);
+}
+
+// ── YouTube upload metadata ──────────────────────────────────────────────────
+
+export interface ClipMetadata {
+  title: string;
+  description: string;
+  tags: string[];
+}
+
+const metadataReply = z.object({
+  title: z.string().min(1),
+  description: z.string().default(""),
+  tags: z.array(z.string()).default([]),
+});
+
+let metadataRunning = 0;
+
+/**
+ * Title, description and tags for uploading a finished clip, from the transcript of just
+ * that range plus the source video title. Synchronous (a clip transcript is small), with a
+ * per-provider timeout so two providers still answer inside the tunnel's 100 s limit.
+ */
+export async function clipMetadata(req: ClipRequest): Promise<ClipMetadata> {
+  if (metadataRunning >= config.ai.maxConcurrent) throw new Error("AI is busy, try again in a minute");
+  const srt =
+    (req.subtitleLang !== "none" ? await readCachedSrt(req.videoId, req.subtitleLang) : null) ??
+    (await readCachedSrt(req.videoId));
+  const videoTitle = await readCachedTitle(req.videoId);
+  const transcript = srt ? clipTranscript(srt, req.startTime, req.endTime) : "";
+  if (!transcript && !videoTitle) {
+    throw new Error("No transcript or title cached for this video. Open the video in the editor again, then retry.");
+  }
+
+  const system = [
+    "You write YouTube upload metadata for a short clip cut from a longer video.",
+    "Title: a hook under 90 characters that is true to the clip. No quotes around it.",
+    `Description: 2-4 short sentences about what happens in the clip, then one line of 3-5 relevant hashtags${
+      req.format === "shorts" ? " including #Shorts" : ""
+    }.`,
+    "Tags: 5-12 search keywords or short phrases.",
+    "Write everything in the transcript's language and script only (e.g. Indonesian in Latin letters), never switch to Chinese or any other script. Never use the characters < or >.",
+    'Reply with JSON only, no prose: {"title":"...","description":"...","tags":["..."]}',
+  ].join("\n");
+  const user = [videoTitle && `Source video title: ${videoTitle}`, transcript && `Clip transcript:\n${transcript}`]
+    .filter(Boolean)
+    .join("\n\n");
+
+  metadataRunning++;
+  try {
+    const keepCjk = CJK.test(`${videoTitle ?? ""} ${transcript}`);
+    const { result, provider, model } = await firstReply(
+      [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+      (content) => toClipMetadata(parseJson(content, metadataReply), keepCjk),
+      { timeoutMs: 45_000, maxTokens: 4000 }
+    );
+    console.log(`[ai] ${provider}/${model}: clip metadata`);
+    return result;
+  } finally {
+    metadataRunning--;
+  }
+}
+
+/** Caption text inside [start, end), capped so a 10 minute clip stays a small prompt. */
+export function clipTranscript(srt: string, start: number, end: number): string {
+  return parseSrt(srt)
+    .filter((l) => l.endTime > start && l.startTime < end)
+    .map((l) => l.text.replace(/\[[^\]]*\]/g, ""))
+    .join(" ")
+    .replace(FILLERS, "$1")
+    .replace(/\b(\w+)(?:\s+\1\b)+/gi, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 6000);
+}
+
+/** Fit YouTube's limits: title 100, description 5000, tags 500 total; no angle brackets anywhere. */
+export function toClipMetadata(reply: z.infer<typeof metadataReply>, keepCjk: boolean): ClipMetadata {
+  const clean = (s: string) => (keepCjk ? s : stripCjk(s)).replace(/[<>]/g, "").trim();
+  const title = clean(reply.title).replace(/^["'“]+|["'”]+$/g, "").slice(0, 100).trim();
+  if (!title) throw new Error("AI reply had no usable title");
+  const tags: string[] = [];
+  let length = 0;
+  for (const tag of reply.tags.map((t) => clean(t).replace(/^#/, "").replace(/,/g, " ").trim())) {
+    if (!tag || tag.length > 100 || tags.includes(tag) || length + tag.length + 1 > 500) continue;
+    tags.push(tag);
+    length += tag.length + 1;
+  }
+  return { title, description: clean(reply.description).slice(0, 5000), tags };
 }

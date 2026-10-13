@@ -51,6 +51,9 @@ export const config = {
     apiKey: env.YOUTUBE_API_KEY ?? "", // secret — .env only
     region: env.TRENDING_REGION ?? "ID",
     language: env.TRENDING_LANGUAGE ?? "id", // podcast search relevance language
+    // Upload finished clips to the user's own channel (OAuth, youtube.upload scope). Opt-in: needs
+    // the scope on the consent screen and PUBLIC_URL/api/youtube/callback as a redirect URI.
+    upload: env.YOUTUBE_UPLOAD === "on",
   },
   // Google sign-in gates the whole app (fail closed: server refuses to start without it unless AUTH=off).
   auth: {

@@ -1,8 +1,15 @@
 <script lang="ts">
   import { GONE, clipUrl, shareClip, type ClipEntry } from "../lib/clips.svelte";
   import Spinner from "./Spinner.svelte";
+  import YouTubeUpload from "./YouTubeUpload.svelte";
 
-  let { clip, onback, onqueue }: { clip: ClipEntry; onback: () => void; onqueue: () => void } = $props();
+  let {
+    clip,
+    onback,
+    onqueue,
+    youtubeEnabled = false,
+    aiEnabled = false,
+  }: { clip: ClipEntry; onback: () => void; onqueue: () => void; youtubeEnabled?: boolean; aiEnabled?: boolean } = $props();
   let note = $state("");
   const ready = $derived(clip.status === "done" && Boolean(clip.outputPath));
   const minutesLeft = $derived(Math.max(0, Math.ceil((clip.createdAt + 3_600_000 - Date.now()) / 60_000)));
@@ -50,7 +57,8 @@
       <a class="btn btn-quiet" href="/clips/{clip.outputPath}" download={clip.filename}>Save to phone</a>
       <button onclick={copyLink} class="btn btn-quiet">Copy link</button>
     </div>
-    <p class="card mt-4 p-4 text-xs leading-relaxed text-ink-2">A copied link works only while the file is on the server. Files are deleted 1 hour after creation. Sharing opens the system share sheet; this app does not post to an account.</p>
+    {#if youtubeEnabled}<YouTubeUpload {clip} {aiEnabled} />{/if}
+    <p class="card mt-4 p-4 text-xs leading-relaxed text-ink-2">A copied link works only while the file is on the server. Files are deleted 1 hour after creation. Sharing opens the system share sheet; the app posts only when you press Upload to YouTube.</p>
   {:else if clip.status === "error"}
     <div class="card border-warn bg-warn-soft p-5">
       <p class="text-sm text-warn">{clip.error ?? "Processing failed."}</p>

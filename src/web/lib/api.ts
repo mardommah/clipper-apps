@@ -1,6 +1,6 @@
 import type { CustomSubtitleConfig } from "$shared/subtitle-styles";
 import type { ViralMoment } from "$shared/transcript-analyzer";
-import type { ClipRequest, JobView, TrendingCategory, TrendingVideo, VideoInfo } from "$shared/types";
+import type { ClipRequest, JobView, TrendingCategory, TrendingVideo, UploadStatus, VideoInfo, YoutubePrivacy } from "$shared/types";
 
 export type AiStatus =
   | { status: "pending" }
@@ -25,7 +25,8 @@ export const api = {
       `/api/viral-moments?videoId=${encodeURIComponent(videoId)}&lang=${encodeURIComponent(lang)}`
     ),
 
-  features: () => request<{ ai: boolean; trending: boolean; autoFrame: boolean }>("/api/features"),
+  features: () =>
+    request<{ ai: boolean; trending: boolean; autoFrame: boolean; youtubeUpload: boolean }>("/api/features"),
 
   trending: (category: TrendingCategory) =>
     request<{ videos: TrendingVideo[]; region: string; fetchedAt: number }>(`/api/trending?category=${category}`),
@@ -51,6 +52,33 @@ export const api = {
     const res = await fetch(`/api/job?id=${encodeURIComponent(id)}`);
     if (res.status === 401) location.reload();
     if (res.status === 404 && res.headers.get("content-type")?.includes("json")) return null;
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    return res.json();
+  },
+
+  youtube: () => request<{ connected: boolean }>("/api/youtube"),
+
+  disconnectYoutube: () => request<{ connected: boolean }>("/api/youtube/disconnect", { method: "POST" }),
+
+  clipMetadata: (jobId: string) =>
+    request<{ title: string; description: string; tags: string[] }>("/api/youtube/metadata", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jobId }),
+    }),
+
+  uploadToYoutube: (body: { jobId: string; title: string; description: string; tags: string[]; privacy: YoutubePrivacy }) =>
+    request<UploadStatus>("/api/youtube/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  /** null when the server knows no upload for this clip (never started, or lost in a restart). */
+  uploadStatus: async (jobId: string): Promise<UploadStatus | null> => {
+    const res = await fetch(`/api/youtube/upload?jobId=${encodeURIComponent(jobId)}`);
+    if (res.status === 401) location.reload();
+    if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Request failed (${res.status})`);
     return res.json();
   },

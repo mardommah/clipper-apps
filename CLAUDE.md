@@ -26,7 +26,7 @@
   - Timeouts scale with length: download 180 s + 2 s per clip second, encode 300 s + 4 s per second.
   - Children get an env allowlist (`PATH`, `HOME`, locale, `TMPDIR`, `XDG_CACHE_HOME`, proxies), never `process.env`: Bun loads `.env` into it, and yt-dlp/ffmpeg/OpenCV parse untrusted media. Add a key there only if a tool truly needs it (tested in `run.test.ts`).
 - **All user input validated in `schema.ts`** before reaching yt-dlp/ffmpeg/ASS (videoId regex, lang regex, hex colors, font name charset).
-- SQLite tables (`db.ts`): `jobs`, `ai_moments`, `sessions`, `user_settings`.
+- SQLite tables (`db.ts`): `jobs`, `ai_moments`, `sessions`, `user_settings`, `youtube_tokens`.
 - **Background jobs**: `POST /api/clip` returns `{jobId}` immediately; `jobs.ts` processes `CONCURRENCY` (default 1) at a time.
   - Persisted in SQLite `data/clipper.db` (`jobs` table). On startup, jobs left `processing` are re-queued (work dir wiped, restart from scratch). `MAX_QUEUE` → 429.
   - `save()` writes DB + fans out to `watchJob()` listeners. Claim job (`status=processing`) synchronously before going async in `pump()`.
@@ -45,6 +45,9 @@
 - **Speed + subtitle delay** (`ClipRequest.speed` from `CLIP_SPEEDS` = YouTube player rates so the preview plays at it; `subtitleDelay` seconds, +later, schema ±10, UI ±5). `ffmpegArgs()` in `clip.ts` (tested): crop and `ass` run BEFORE `setpts=PTS/speed`, so neither the face-scan `n` nor cue times need rescaling; audio `atempo`, `-fpsmax 60`. Delay = `shiftSrt(srt, start - delay)`; preview looks up the cue at `currentTime - delay`. Delay resets per video, speed persists.
 - **Saved custom subtitle style**: per account in SQLite `user_settings` (key = session email via `accountKey(c)`, "local" when AUTH=off). `GET/PUT /api/subtitle-style`, body validated with the same `customSubtitleConfig` zod schema, and re-validated on read. Client store `lib/subtitle-style.svelte.ts`; on load a saved style becomes `customConfig` and selects "custom". Save button + saved/unsaved state in `CustomSubtitleEditor` (`styleKey` = sorted-key JSON).
 - Subtitles: SRT → `shiftSrt` (clip-relative) → `srtToAss` with style → ffmpeg `ass` filter. Custom style via `CustomSubtitleConfig` / `customConfigToAssStyle()`.
+  - Background box (2026-10-13): libass paints `BorderStyle=3` in **OutlineColour**, padded by **Outline**. `assBox()` sets both; before, colour sat in BackColour with Outline=0 → no box at all (custom background AND built-in "boxed").
+  - libass sizes fonts by cell height (ascent+descent), CSS by em → same number is ~11% smaller in the clip (Arial cap 64 vs 71.6 px at 100). `subtitlePreviewLayout()` multiplies by `ASS_TO_CSS_SIZE` so the preview matches the burn-in.
+  - Server needs the fonts: no Arial → fontconfig falls back to DejaVu Sans (wider). `install-deps.sh` installs `fonts-liberation` (Arial/Helvetica/Times/Courier metric-compatible); Impact/Verdana/Georgia need `ttf-mscorefonts-installer` (EULA, manual).
 - **Shorts framing** (`server/autoframe.ts`, `scripts/face_detect.py`, model `models/face_detection_yunet_2023mar.onnx`, added 2026-10-12):
   - `ClipRequest.cropX` (0..1 crop centre, default 0.5) + `autoFrame`; both optional in the type so old queued jobs still parse. Preview: `YouTubePlayer` slides the 316.05%-wide player via `left` so the 9:16 window matches the server crop.
   - "Follow faces": Python + OpenCV YuNet via `run()` (`FACE_PYTHON`, default `python3`, always `-I`). Script only reports data (cuts by 64x36 frame diff + faces at 2 fps, frame numbers = ffmpeg `n`); `planCrop()` decides (unit tested): one position per shot, most prominent face present in >=30% of samples, faces <2.5% width ignored, no face -> manual `cropX`.
@@ -92,10 +95,21 @@
 - `SubtitleStyleSelector` shows chips plus a preview of the selected style only; six previews at once was noise on a phone.
 - Copy rule: name the cause and the next action in empty/error states, no em dash, no emoji decoration, no invented stats.
 
+## Upload to YouTube (added 2026-10-13)
+- `server/youtube.ts`, `YouTubeUpload.svelte` (inside `ClipDetail` when ready). Opt-in `YOUTUBE_UPLOAD=on` + sign-in OAuth client (`youtubeUploadEnabled` -> `/api/features.youtubeUpload`).
+- Must be user OAuth: API keys can't upload, service accounts have no channel. Scope `youtube.upload` ONLY (no read/delete). Separate flow from sign-in: `/api/youtube/{connect,callback,disconnect}` (behind `requireAuth`, callback needs the session to know the account), redirect URI `PUBLIC_URL/api/youtube/callback` must be in the Console. `access_type=offline` + `prompt=consent` so every connect returns a refresh token; granular consent -> check `scope` contains `youtube.upload`.
+- Refresh token in SQLite `youtube_tokens` (key = `accountKey(c)`), access tokens cached in memory. `invalid_grant` -> row deleted, error `RECONNECT` ("Connect YouTube again"), UI shows the connect button again. Testing-mode consent screen = token dies after 7 days.
+- State cookie `yt_state` = `state.clipUuid`; callback redirects `/?youtube=<result>&clip=<uuid>`, `App.svelte` reopens that clip and clears the URL; `YouTubeUpload` reads the result in its `<script module>` (runs before App clears it).
+- Upload: `POST /api/youtube/upload` idempotent per account+job (like `/ai-moments`), `GET` polls. In-memory status (restart = client says "interrupted, upload again"), one upload at a time (home uplink). Resumable upload in 8 MiB chunks (multiple of 256 KiB); network error/5xx -> probe `bytes */size` -> resume from the `Range` (tested in `youtube.test.ts` with mocked fetch). `apiError()` maps quotaExceeded / uploadLimitExceeded / youtubeSignupRequired / 401 to actionable text.
+- Google limits: unaudited API project -> uploads locked private; 1600 units per upload of 10k/day = ~6 uploads/day. Say so in the UI, default privacy `private`.
+- `ClipEntry.youtubeId` (localStorage) after success -> Studio/youtu.be links.
+- AI metadata: `clipMetadata()` in `ai.ts` via `POST /api/youtube/metadata {jobId}` (needs the clip still done, `finishedClip()` in `jobs.ts`). Transcript of just the clip range (`clipTranscript`, max 6000 chars; clip's `subtitleLang`, else any cached SRT via `readCachedSrt(videoId)`) + source title (`readCachedTitle`, info.json). Synchronous, 45 s per provider so two providers fit the tunnel's 100 s. `toClipMetadata` enforces YouTube limits (title 100, desc 5000, tags 500 total, no `<>`, stripCjk). Provider loop shared as `firstReply()`; `parseJson(content, schema)`.
+- Schema `youtubeUpload` re-checks the same limits server side (`<>` rejected, YouTube 400s on them).
+
 ## Sharing a finished clip
 - `shareClip()` / `clipUrl()` in `src/web/lib/clips.svelte.ts`; the Share button is in `MyClips.svelte`.
 - Order: `navigator.share({files})` when `navigator.canShare` accepts the file (this is what reaches WhatsApp/Instagram/TikTok on Android and iOS) -> `navigator.share({url})` -> clipboard copy of the URL. `AbortError` (user closed the sheet) is not an error.
-- Desktop browsers usually refuse file shares, so they land on the URL/clipboard path. The app never posts to an account itself, and the URL dies with the file after the 1 hour TTL. `/clips/*` needs a session, so a shared URL only opens for signed-in allowlisted accounts (file share is unaffected). Say that in the UI, do not imply direct posting.
+- Desktop browsers usually refuse file shares, so they land on the URL/clipboard path. The share sheet never posts to an account itself (only the explicit Upload to YouTube does), and the URL dies with the file after the 1 hour TTL. `/clips/*` needs a session, so a shared URL only opens for signed-in allowlisted accounts (file share is unaffected). Say that in the UI, do not imply direct posting.
 
 ## Security hardening (2026-10-12)
 - `subtitleLang` rejects `all` (`schema.ts` `lang`): yt-dlp would fetch every machine translation -> 429 -> IP ban.
@@ -110,7 +124,7 @@
 - `YOUTUBE_API_KEY` (trending) in `.env` only; restrict it to YouTube Data API v3 in Google Cloud.
 - `SUMOPOD_API_KEY`, `CF_AI_TOKEN` (+ `CF_ACCOUNT_ID`) for AI in `.env` only. Never read `.env` while working — the server loads it.
 - `VAPID_PRIVATE_KEY` (Web Push) in `.env` only; `make vapid-keys` writes it without printing. Rotating it breaks existing subscriptions.
-- `GOOGLE_CLIENT_SECRET` in `.env` only. `GOOGLE_CLIENT_ID`, `PUBLIC_URL`, `ALLOWED_EMAILS` also in `.env`.
+- `GOOGLE_CLIENT_SECRET` in `.env` only. YouTube refresh tokens live in `data/clipper.db` (dir chmod 700), plaintext like the rest of the DB. `GOOGLE_CLIENT_ID`, `PUBLIC_URL`, `ALLOWED_EMAILS` also in `.env`.
 - `TUNNEL_TOKEN` (Cloudflare Tunnel) lives in `.env.tunnel` (chmod 600, gitignored via `.env.*`), NOT `.env`: `clipper-tunnel.service` reads only that file, so cloudflared never holds app secrets and the app never holds the tunnel token. Bun does not auto-load `.env.tunnel`. `make check-env` fails if `TUNNEL_TOKEN` is still in `.env`.
   - `TUNNEL=existing` (make var, or `export TUNNEL=existing`): the host already runs a `cloudflared.service` (true on the prod box, 2026-10), so just add a public hostname -> `http://127.0.0.1:3000` to that tunnel; no `.env.tunnel`, `service-install` skips `clipper-tunnel`. Never add this host as a second connector of a tunnel whose other connectors live on another machine: connectors are replicas, requests would 502 at random. No cloudflared config/credentials JSON in repo.
 - `.gitignore` blocks `.env*` (except example), `*.pem`, `*.key`, `.cloudflared/`, `deploy/*.json`.

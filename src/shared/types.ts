@@ -85,3 +85,11 @@ export interface SessionUser {
   name: string;
   picture: string | null;
 }
+
+export type YoutubePrivacy = "private" | "unlisted" | "public";
+
+/** Upload of a finished clip to the user's YouTube channel. */
+export type UploadStatus =
+  | { status: "pending"; progress: string }
+  | { status: "done"; videoId: string }
+  | { status: "error"; error: string };

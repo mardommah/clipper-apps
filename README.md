@@ -75,6 +75,19 @@ Each is off until its keys are set; the UI hides it.
 | Trending podcasts | `YOUTUBE_API_KEY` (YouTube Data API v3, restrict the key to that API) |
 | Web Push | `make vapid-keys` writes `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` |
 | Follow faces (Shorts) | `FACE_PYTHON` pointing at a Python with OpenCV |
+| Upload to YouTube | `YOUTUBE_UPLOAD=on` (uses the sign-in OAuth client, see below) |
+
+**Upload to YouTube** posts a finished clip to the signed-in user's own channel, with optional AI title, description and tags (needs an AI provider). Setup in Google Cloud Console, same project as sign-in:
+
+1. Enable **YouTube Data API v3**.
+2. OAuth consent screen → Data access: add the scope `https://www.googleapis.com/auth/youtube.upload`.
+3. Credentials → the sign-in OAuth client → add redirect URIs `https://<tunnel-host>/api/youtube/callback` (and `http://localhost:5173/api/youtube/callback` for dev).
+
+Each user presses **Connect YouTube** once; the refresh token is stored in `data/clipper.db`. Limits set by Google, not by this app:
+
+- Uploads from an API project that has not passed Google's audit are locked **private**. Publish them in YouTube Studio, or request the audit.
+- One upload costs 1600 of the default 10,000 daily quota units: about 6 uploads a day per project.
+- While the consent screen is in **Testing**, the refresh token expires after 7 days; the app then asks to connect again.
 
 Tuning: `CONCURRENCY` (default 1), `MAX_QUEUE` (20), `FFMPEG_PRESET` (`veryfast`), `DATA_DIR` (`./data`).
 

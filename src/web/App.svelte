@@ -36,6 +36,16 @@
   function openClip(id: string) { activeClipId = id; view = "detail"; window.scrollTo({ top: 0 }); }
   function navigate(next: "editor" | "clips" | "queue") { view = next; window.scrollTo({ top: 0 }); }
 
+  // Back from YouTube's consent screen (/api/youtube/callback): reopen the clip it started from.
+  {
+    const params = new URLSearchParams(location.search);
+    const returnClip = params.get("clip");
+    if (params.has("youtube")) {
+      if (returnClip && clips.some((clip) => clip.id === returnClip)) openClip(returnClip);
+      history.replaceState(null, "", "/");
+    }
+  }
+
   let duration = $state(0);
   let startTime = $state(0);
   let endTime = $state(0);
@@ -66,6 +76,7 @@
   let aiEnabled = $state(false);
   let trendingEnabled = $state(false);
   let autoFrameEnabled = $state(false);
+  let youtubeEnabled = $state(false);
   // A saved custom style becomes the default style for this account.
   loadSavedStyle().then((saved) => {
     if (!saved) return;
@@ -78,6 +89,7 @@
       aiEnabled = f.ai;
       trendingEnabled = f.trending;
       autoFrameEnabled = f.autoFrame;
+      youtubeEnabled = f.youtubeUpload;
     },
     () => {}
   );
@@ -327,7 +339,7 @@
     {:else}
       <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
         {#if view === "detail" && activeClip}
-          <ClipDetail clip={activeClip} onback={() => navigate("clips")} onqueue={() => navigate("editor")} />
+          <ClipDetail clip={activeClip} {youtubeEnabled} {aiEnabled} onback={() => navigate("clips")} onqueue={() => navigate("editor")} />
         {:else if view === "queue"}
           <div class="mb-6 flex items-center justify-between"><h1 class="text-2xl font-semibold">Queue</h1><span class="font-mono text-xs text-ink-3">{runningClips.length} running</span></div>
           {#if runningClips.length}

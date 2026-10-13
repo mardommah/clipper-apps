@@ -56,3 +56,12 @@ db.run(`
     PRIMARY KEY (video_id, lang, mode)
   )
 `);
+
+// YouTube upload: one OAuth refresh token per account (youtube.upload scope only). Key as user_settings.
+db.run(`
+  CREATE TABLE IF NOT EXISTS youtube_tokens (
+    email         TEXT PRIMARY KEY,
+    refresh_token TEXT NOT NULL,
+    updated_at    INTEGER NOT NULL
+  )
+`);

@@ -87,8 +87,11 @@ export async function getVideoInfo(videoId: string): Promise<VideoInfo> {
 
 const langOf = (srtFile: string) => srtFile.slice(0, -4).split(".").slice(1).join(".");
 
-/** Cached SRT for videoId + lang; exact match first, then base language ("en" ↔ "en-US"). */
-export async function readCachedSrt(videoId: string, lang: string): Promise<string | null> {
+/**
+ * Cached SRT for videoId + lang; exact match first, then base language ("en" ↔ "en-US").
+ * Without lang: any cached transcript.
+ */
+export async function readCachedSrt(videoId: string, lang?: string): Promise<string | null> {
   const subsDir = join(config.subsDir, videoId);
   let files: string[];
   try {
@@ -98,10 +101,21 @@ export async function readCachedSrt(videoId: string, lang: string): Promise<stri
   }
 
   const srts = files.filter((f) => f.endsWith(".srt"));
+  if (lang === undefined) return srts[0] ? Bun.file(join(subsDir, srts[0])).text() : null;
   const base = lang.split("-")[0];
   const match =
     srts.find((f) => langOf(f) === lang) ??
     srts.find((f) => langOf(f) === base || langOf(f).startsWith(`${base}-`));
 
   return match ? Bun.file(join(subsDir, match)).text() : null;
+}
+
+/** Video title from the info.json cached by getVideoInfo (same 6h TTL as the subtitles). */
+export async function readCachedTitle(videoId: string): Promise<string | null> {
+  try {
+    const { title } = (await Bun.file(join(config.subsDir, videoId, "info.json")).json()) as YtDlpInfo;
+    return title || null;
+  } catch {
+    return null;
+  }
 }

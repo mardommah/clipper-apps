@@ -14,6 +14,8 @@ export interface ClipEntry extends JobView {
   request?: ClipRequest;
   /** Server will send a Web Push for this job, so skip the local notification. */
   pushed: boolean;
+  /** YouTube video id once uploaded to the user's channel. */
+  youtubeId?: string;
 }
 
 const KEY = "clipper.clips";
@@ -79,6 +81,13 @@ export function removeClip(id: string) {
   streams.delete(id);
   const i = clips.findIndex((c) => c.id === id);
   if (i !== -1) clips.splice(i, 1);
+  persist();
+}
+
+export function setYoutubeId(id: string, videoId: string) {
+  const entry = clips.find((c) => c.id === id);
+  if (!entry) return;
+  entry.youtubeId = videoId;
   persist();
 }
 
