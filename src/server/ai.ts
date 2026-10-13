@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseSrt, type ViralMoment } from "$shared/transcript-analyzer";
+import { endAtNextStart } from "$shared/subtitle-styles";
 import { formatTime, parseTime } from "$shared/youtube";
 import { config } from "./config";
 import { db } from "./db";
@@ -314,9 +315,13 @@ export async function clipMetadata(req: ClipRequest): Promise<ClipMetadata> {
   }
 }
 
-/** Caption text inside [start, end), capped so a 10 minute clip stays a small prompt. */
+/**
+ * Caption text inside [start, end), capped so a 10 minute clip stays a small prompt.
+ * Auto captions roll (each cue lasts until the one after next), so cues are cut at the next start
+ * first, like the preview and burn-in; otherwise lines spoken seconds before the cut leak in.
+ */
 export function clipTranscript(srt: string, start: number, end: number): string {
-  return parseSrt(srt)
+  return endAtNextStart(parseSrt(srt))
     .filter((l) => l.endTime > start && l.startTime < end)
     .map((l) => l.text.replace(/\[[^\]]*\]/g, ""))
     .join(" ")

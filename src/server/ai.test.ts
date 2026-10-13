@@ -89,3 +89,19 @@ test("toClipMetadata fits YouTube limits and strips forbidden characters", () =>
   expect(meta.tags.slice(0, 2)).toEqual(["podcast", "a b"]);
   expect(meta.tags.join(",").length).toBeLessThanOrEqual(500);
 });
+
+test("clipTranscript ignores rolling auto-caption cues spoken before the cut", () => {
+  // Shape of a real "*-orig" file: each cue lasts until the one after next.
+  const srt = `1
+00:00:18,800 --> 00:00:25,960
+spoken before the cut
+
+2
+00:00:21,800 --> 00:00:29,119
+also before
+
+3
+00:00:25,960 --> 00:00:30,279
+inside the clip`;
+  expect(clipTranscript(srt, 27, 40)).toBe("inside the clip");
+});

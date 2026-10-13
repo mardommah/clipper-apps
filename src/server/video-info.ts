@@ -89,7 +89,8 @@ const langOf = (srtFile: string) => srtFile.slice(0, -4).split(".").slice(1).joi
 
 /**
  * Cached SRT for videoId + lang; exact match first, then base language ("en" ↔ "en-US").
- * Without lang: any cached transcript.
+ * Without lang: the spoken language (auto captions "*-orig"), else any cached transcript;
+ * manual subs are often translations ("de-DE" sorts before "en-orig").
  */
 export async function readCachedSrt(videoId: string, lang?: string): Promise<string | null> {
   const subsDir = join(config.subsDir, videoId);
@@ -101,7 +102,10 @@ export async function readCachedSrt(videoId: string, lang?: string): Promise<str
   }
 
   const srts = files.filter((f) => f.endsWith(".srt"));
-  if (lang === undefined) return srts[0] ? Bun.file(join(subsDir, srts[0])).text() : null;
+  if (lang === undefined) {
+    const spoken = srts.find((f) => langOf(f).endsWith("-orig")) ?? srts[0];
+    return spoken ? Bun.file(join(subsDir, spoken)).text() : null;
+  }
   const base = lang.split("-")[0];
   const match =
     srts.find((f) => langOf(f) === lang) ??
