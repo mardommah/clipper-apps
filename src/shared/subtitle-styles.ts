@@ -82,8 +82,7 @@ export const SUBTITLE_STYLES: Record<SubtitleStyle, SubtitleStyleConfig> = {
     assStyle: ({ isShorts }) => {
       const fs = isShorts ? 30 : 24;
       const mv = isShorts ? 80 : 40;
-      // BorderStyle=3 = opaque box
-      return `FontSize=${fs},PrimaryColour=&H00FFFFFF,BackColour=&H80000000,BorderStyle=3,Outline=0,Shadow=0,MarginV=${mv},Alignment=2,FontName=Arial,Bold=1`;
+      return `FontSize=${fs},PrimaryColour=&H00FFFFFF,${assBox("&H80000000", fs)},MarginV=${mv},Alignment=2,FontName=Arial,Bold=1`;
     },
   },
 
@@ -185,7 +184,14 @@ function hexToAss(hex: string): string {
   return `&H00${b.toUpperCase()}${g.toUpperCase()}${r.toUpperCase()}`;
 }
 
-/** Generate ASS style string from a CustomSubtitleConfig */
+/**
+ * Background box. libass paints a BorderStyle=3 box in OutlineColour, padded by Outline: with
+ * Outline=0 and the colour in BackColour (as this used to be) no box is drawn at all.
+ */
+function assBox(colour: string, fontSize: number): string {
+  return `BorderStyle=3,OutlineColour=${colour},Outline=${Math.max(4, Math.round(fontSize * 0.3))},Shadow=0`;
+}
+
 export function customSubtitleFontSize(config: CustomSubtitleConfig, isShorts: boolean): number {
   if (typeof config.fontSize === "number") return config.fontSize;
   const sizes = { small: isShorts ? 22 : 16, medium: isShorts ? 30 : 22, large: isShorts ? 40 : 30 };
@@ -202,13 +208,12 @@ export function customConfigToAssStyle(
   const bold = config.bold ? 1 : 0;
   const alignment = config.position === "center" ? 5 : 2;
   const mv = config.position === "center" ? 0 : isShorts ? 80 : 40;
-  const hasBg = config.backgroundColor !== "none";
-  const borderStyle = hasBg ? 3 : 1;
-  const outline = hasBg ? 0 : config.outlineSize;
-  const shadow = hasBg ? 0 : Math.min(config.outlineSize, 2);
-  const back = hasBg ? hexToAss(config.backgroundColor).replace("&H00", "&H80") : "&H80000000";
+  // Same 50% alpha as the preview's `${backgroundColor}80`.
+  const border = config.backgroundColor !== "none"
+    ? assBox(hexToAss(config.backgroundColor).replace("&H00", "&H80"), fs)
+    : `BorderStyle=1,OutlineColour=${outlineCol},Outline=${config.outlineSize},Shadow=${Math.min(config.outlineSize, 2)}`;
 
-  return `FontSize=${fs},PrimaryColour=${primary},OutlineColour=${outlineCol},BackColour=${back},BorderStyle=${borderStyle},Outline=${outline},Shadow=${shadow},MarginV=${mv},Alignment=${alignment},FontName=${config.fontFamily},Bold=${bold}`;
+  return `FontSize=${fs},PrimaryColour=${primary},${border},BackColour=&H80000000,MarginV=${mv},Alignment=${alignment},FontName=${config.fontFamily},Bold=${bold}`;
 }
 
 /** Get preview CSS from a CustomSubtitleConfig */
@@ -328,6 +333,13 @@ function parseAssStyleParams(styleStr: string): Record<string, string> {
   return params;
 }
 
+/**
+ * libass (like VSFilter) sizes a font by its cell height (ascent + descent), CSS by its em, so the
+ * same number renders smaller in the clip. Measured with Arial (default of every built-in style):
+ * cap height 64 px in libass vs 71.6 px in CSS at size 100. Other fonts differ by a few percent.
+ */
+const ASS_TO_CSS_SIZE = 64 / 71.6;
+
 /** Layout used by the video preview, read from the same ASS settings as export. */
 export function subtitlePreviewLayout(style: SubtitleStyle, isShorts: boolean, customConfig?: CustomSubtitleConfig) {
   const assStyle = style === "custom" && customConfig
@@ -337,7 +349,7 @@ export function subtitlePreviewLayout(style: SubtitleStyle, isShorts: boolean, c
   const outputHeight = isShorts ? 1920 : 1080;
   return {
     fontFamily: params.FontName ?? "Arial",
-    fontSize: `clamp(8px, ${Number(params.FontSize ?? 22) / outputHeight * 100}cqh, 80px)`,
+    fontSize: `clamp(8px, ${Number(params.FontSize ?? 22) * ASS_TO_CSS_SIZE / outputHeight * 100}cqh, 80px)`,
     bottomPercent: Number(params.MarginV ?? 40) / outputHeight * 100,
     position: params.Alignment === "5" ? "center" as const : "bottom" as const,
   };

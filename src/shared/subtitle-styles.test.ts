@@ -23,12 +23,24 @@ test("custom font size reaches preview and ASS export; old presets remain valid"
   expect(customSubtitleFontSize(custom, false)).toBe(37);
   expect(customSubtitleFontSize(custom, true)).toBe(37);
   expect(srtToAss(srt, "custom", false, custom)).toContain("Style: Default,Arial,37,");
-  expect(subtitlePreviewLayout("custom", false, custom).fontSize).toContain(String(37 / 1080 * 100));
+  expect(subtitlePreviewLayout("custom", false, custom).fontSize).toContain(String(37 * (64 / 71.6) / 1080 * 100));
 
   const request = { videoId: "abcdefghijk", startTime: 0, endTime: 10, subtitleStyle: "custom", customSubtitleConfig: custom };
   expect(clipRequest.safeParse(request).success).toBe(true);
   expect(clipRequest.safeParse({ ...request, customSubtitleConfig: DEFAULT_CUSTOM_CONFIG }).success).toBe(true);
   expect(clipRequest.safeParse({ ...request, customSubtitleConfig: { ...custom, fontSize: 81 } }).success).toBe(false);
+});
+
+test("background colour becomes a libass box (BorderStyle=3 paints OutlineColour, padded by Outline)", () => {
+  const style = (ass: string) => ass.split("\n").find((l) => l.startsWith("Style:"))!.split(",");
+  // "Style: Default"(0), Fontname, Fontsize, Primary, Secondary, OutlineColour(5), BackColour(6), ..., BorderStyle(15), Outline(16), Shadow(17)
+  const boxed = style(srtToAss(srt, "custom", true, { ...DEFAULT_CUSTOM_CONFIG, fontSize: 40, backgroundColor: "#0000ff" }));
+  expect([boxed[5], boxed[15], boxed[16], boxed[17]]).toEqual(["&H80FF0000", "3", "12", "0"]);
+  expect(style(srtToAss(srt, "boxed", true))[15]).toBe("3");
+  expect(Number(style(srtToAss(srt, "boxed", true))[16])).toBeGreaterThan(0);
+
+  const outlined = style(srtToAss(srt, "custom", true, { ...DEFAULT_CUSTOM_CONFIG, outlineColor: "#ff0000", outlineSize: 3 }));
+  expect([outlined[5], outlined[15], outlined[16]]).toEqual(["&H000000FF", "1", "3"]);
 });
 
 test("srtToAss strips ASS override tags from caption text", () => {

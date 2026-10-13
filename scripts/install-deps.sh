@@ -51,6 +51,19 @@ else
   echo "install ffmpeg (built with libass) with your package manager, then re-run"; exit 1
 fi
 
+echo "== subtitle fonts"
+# libass finds fonts via fontconfig. Without Arial it silently falls back to DejaVu Sans (wider,
+# smaller), so burned-in captions stop matching the browser preview. Liberation is metric-
+# compatible with Arial/Helvetica, Times New Roman and Courier New. Impact, Verdana and Georgia
+# need ttf-mscorefonts-installer (Microsoft EULA), left as a manual choice.
+if [[ "$(fc-match -f '%{family}' Arial 2>/dev/null)" == *Arial* || "$(fc-match -f '%{family}' Arial 2>/dev/null)" == *Liberation* ]]; then
+  echo "already installed: Arial -> $(fc-match Arial)"
+elif command -v apt-get >/dev/null; then
+  sudo apt-get install -y -qq fonts-liberation
+else
+  echo "warning: no Arial-compatible font; install Liberation fonts with your package manager"
+fi
+
 echo "== yt-dlp"
 base=https://github.com/yt-dlp/yt-dlp/releases/latest/download
 fetch "$base/$ytdlp_asset" "$base/SHA2-256SUMS" "$ytdlp_asset"
