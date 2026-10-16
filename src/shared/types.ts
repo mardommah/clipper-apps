@@ -1,4 +1,4 @@
-import type { CustomSubtitleConfig, SubtitleStyle } from "./subtitle-styles";
+import type { CustomSubtitleConfig, SubtitleStyle, WordAnimation } from "./subtitle-styles";
 
 export type ClipFormat = "landscape" | "shorts";
 
@@ -21,6 +21,8 @@ export interface ClipRequest {
   speed?: number;
   subtitleStyle: SubtitleStyle;
   customSubtitleConfig?: CustomSubtitleConfig;
+  /** Word-by-word reveal. Optional for older queued jobs. */
+  wordAnimation?: WordAnimation;
 }
 
 export type JobStatus = "queued" | "processing" | "done" | "error";

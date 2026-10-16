@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DEFAULT_CUSTOM_CONFIG, type CustomSubtitleConfig, type SubtitleStyle } from "$shared/subtitle-styles";
+  import { DEFAULT_CUSTOM_CONFIG, type CustomSubtitleConfig, type SubtitleStyle, type WordAnimation } from "$shared/subtitle-styles";
   import { loadSavedStyle } from "./lib/subtitle-style.svelte";
   import { findMoments } from "$shared/moments";
   import type { ViralMoment } from "$shared/transcript-analyzer";
@@ -59,6 +59,7 @@
   let subtitleLang = $state("none");
   let subtitleStyle = $state<SubtitleStyle>("karaoke");
   let customConfig = $state<CustomSubtitleConfig>({ ...DEFAULT_CUSTOM_CONFIG });
+  let wordAnimation = $state<WordAnimation>("none");
 
   let tab = $state<"chapters" | "viral">("chapters");
   let viral = $state<{
@@ -303,14 +304,14 @@
             <div class="grid gap-5 md:grid-cols-[minmax(0,1fr)_280px] md:items-start lg:grid-cols-[minmax(0,1fr)_340px]">
               <div class="min-w-0 space-y-5">
                 {#if info?.title}<h2 class="truncate text-[15px] font-medium text-ink">{info.title}</h2>{/if}
-                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
+                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} {wordAnimation} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
                 {#if duration > 0}
                   <section class="border-b border-line pb-5">
                     <div class="mb-3 flex items-center justify-between gap-3"><h3 class="panel-label">Clip range</h3><span class="font-mono text-xs text-ink-2">{rangeLabel}</span></div>
                     <TimeRangeSelector bind:startTime bind:endTime {duration} {currentTime} />
                     <p class="mt-3 text-xs text-ink-3">Drag the red handles, or pick a moment below.</p>
                   </section>
-                  <section><h3 class="panel-label mb-3">Output</h3><FormatSelector bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig bind:cropX bind:autoFrame bind:speed bind:subtitleDelay {autoFrameEnabled} availableLanguages={info?.subtitleLanguages ?? []} /></section>
+                  <section><h3 class="panel-label mb-3">Output</h3><FormatSelector bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig bind:wordAnimation bind:cropX bind:autoFrame bind:speed bind:subtitleDelay {autoFrameEnabled} availableLanguages={info?.subtitleLanguages ?? []} /></section>
                 {/if}
               </div>
               <aside class="min-w-0 space-y-5">
@@ -332,7 +333,7 @@
         <div class="sticky bottom-0 z-20 border-t border-line bg-surface/95 pb-safe backdrop-blur">
           <div class="mx-auto flex w-full max-w-6xl items-center gap-4 px-4 py-3">
             <div class="hidden min-w-0 flex-1 sm:block"><p class="truncate text-sm text-ink">{clipLabel}</p><p class="truncate font-mono text-[11px] text-ink-3">{rangeLabel}</p></div>
-            <ClipButton class="w-full sm:w-auto sm:min-w-[260px]" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, speed, subtitleDelay, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig }} />
+            <ClipButton class="w-full sm:w-auto sm:min-w-[260px]" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, speed, subtitleDelay, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig, wordAnimation }} />
           </div>
         </div>
       {/if}

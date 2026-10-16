@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_CUSTOM_CONFIG, customSubtitleFontSize, endAtNextStart, srtToAss, subtitlePreviewLayout } from "./subtitle-styles";
+import { DEFAULT_CUSTOM_CONFIG, customSubtitleFontSize, endAtNextStart, srtToAss, wordTimings, subtitlePreviewLayout } from "./subtitle-styles";
 import { clipRequest } from "../server/schema";
 
 const srt = "1\n00:00:01,000 --> 00:00:03,000\nHello world\n";
@@ -77,4 +77,18 @@ love
     "Dialogue: 0,0:00:18.80,0:00:21.80,Default,,0,0,0,,We're no strangers to",
     "Dialogue: 0,0:00:21.80,1:01:01.45,Default,,0,0,0,,love",
   ]);
+});
+
+test("word reveal: words spread by length, tags added after case change, line breaks kept", () => {
+  expect(wordTimings("ab cd", 1000)).toEqual([{ text: "ab", at: 0 }, { text: " ", at: -1 }, { text: "cd", at: 500 }]);
+
+  const pop = srtToAss("1\n00:00:01,000 --> 00:00:03,000\nHello big\nworld\n", "karaoke", false, undefined, "pop");
+  const line = pop.split("\n").find((l) => l.startsWith("Dialogue:"))!;
+  expect(line).toContain("{\\alpha&HFF&\\fscy30\\t(0,1,\\alpha&H00&)\\t(0,150,\\fscy100)}HELLO");
+  expect(line).toContain("\\N{\\alpha&HFF&");
+  expect(line).not.toContain("FSCY");
+
+  const fade = srtToAss(srt, "classic", false, undefined, "fade");
+  expect(fade).toContain("{\\alpha&HFF&\\t(1000,1150,\\alpha&H00&)}world");
+  expect(srtToAss(srt, "classic", false)).toContain(",,Hello world");
 });

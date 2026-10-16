@@ -1,16 +1,22 @@
 <script lang="ts">
   import {
     SUBTITLE_STYLES,
+    WORD_ANIMATIONS,
     customConfigToPreview,
     type CustomSubtitleConfig,
     type SubtitleStyle,
+    type WordAnimation,
   } from "$shared/subtitle-styles";
   import type { ClipFormat } from "$shared/types";
   import CustomSubtitleEditor from "./CustomSubtitleEditor.svelte";
   import SubtitlePreview from "./SubtitlePreview.svelte";
 
-  let { style = $bindable(), customConfig = $bindable(), format }: { style: SubtitleStyle; customConfig: CustomSubtitleConfig; format: ClipFormat } =
-    $props();
+  let {
+    style = $bindable(),
+    customConfig = $bindable(),
+    animation = $bindable(),
+    format,
+  }: { style: SubtitleStyle; customConfig: CustomSubtitleConfig; animation: WordAnimation; format: ClipFormat } = $props();
 
   const keys = Object.keys(SUBTITLE_STYLES) as SubtitleStyle[];
   const isCustom = $derived(style === "custom");
@@ -40,8 +46,30 @@
       preview={isCustom ? customConfigToPreview(customConfig) : SUBTITLE_STYLES[style].preview}
       fontFamily={isCustom ? customConfig.fontFamily : undefined}
       text="This is how your subtitle looks"
+      {animation}
     />
     <p class="bg-surface px-3 py-2 text-[11px] text-ink-2">{SUBTITLE_STYLES[style].description}</p>
+  </div>
+
+  <div>
+    <span class="block text-xs text-ink-3 mb-2">Word by word</span>
+    <div class="grid grid-cols-3 gap-2">
+      {#each Object.entries(WORD_ANIMATIONS) as [key, label] (key)}
+        <button
+          onclick={() => (animation = key as WordAnimation)}
+          aria-pressed={animation === key}
+          class="pick px-2 py-2 text-xs"
+          class:pick-on={animation === key}
+          class:text-ink={animation === key}
+          class:text-ink-2={animation !== key}
+        >
+          {label}
+        </button>
+      {/each}
+    </div>
+    {#if animation !== "none"}
+      <p class="mt-2 text-xs text-ink-3">Each line appears one word at a time. Captions carry no word timing, so words are spread across the line by length.</p>
+    {/if}
   </div>
 
   {#if isCustom}

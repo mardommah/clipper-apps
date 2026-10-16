@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { SubtitleStyleConfig } from "$shared/subtitle-styles";
+  import { WORD_ANIMATION_MS, wordTimings, type SubtitleStyleConfig, type WordAnimation } from "$shared/subtitle-styles";
 
   interface Props {
     preview: SubtitleStyleConfig["preview"];
@@ -10,9 +10,25 @@
     position?: "bottom" | "center";
     fontSize?: string;
     bottomPercent?: number;
+    animation?: WordAnimation;
+    /** Overlay: ms into the current cue and its length; omitted = every word shown (sample text). */
+    elapsedMs?: number;
+    durationMs?: number;
   }
 
-  let { preview, fontFamily, text, class: className = "h-24 pb-3", overlay = false, position = "bottom", fontSize, bottomPercent = 4 }: Props = $props();
+  let { preview, fontFamily, text, class: className = "h-24 pb-3", overlay = false, position = "bottom", fontSize, bottomPercent = 4, animation = "none", elapsedMs, durationMs }: Props = $props();
+
+  // Style picker has no video clock: replay the reveal on a loop so the effect is visible.
+  const DEMO_MS = 2400;
+  let demoMs = $state(0);
+  $effect(() => {
+    if (overlay || animation === "none") return;
+    const started = performance.now();
+    const timer = setInterval(() => (demoMs = (performance.now() - started) % (DEMO_MS + 1200)), 50);
+    return () => clearInterval(timer);
+  });
+  const words = $derived(animation === "none" ? [] : wordTimings(text, overlay ? (durationMs ?? 0) : DEMO_MS));
+  const clock = $derived(overlay ? (elapsedMs ?? Infinity) : demoMs);
 </script>
 
 <div
@@ -43,6 +59,27 @@
     style:text-transform={preview.textTransform}
     style:letter-spacing={preview.letterSpacing}
   >
-    {text}
+    {#if animation === "none"}
+      {text}
+    {:else}
+      {#each words as word, i (i)}{#if word.at < 0}{word.text}{:else}<span class="word {animation}" class:on={clock >= word.at} style:transition-duration="{WORD_ANIMATION_MS}ms">{word.text}</span>{/if}{/each}
+    {/if}
   </span>
 </div>
+
+<style>
+  /* Mirrors assWordTags(): fade = alpha, pop = vertical scale from 30% (no horizontal scale, as in libass). */
+  .word {
+    display: inline-block;
+    transition-property: opacity, transform;
+    transition-timing-function: ease-out;
+    transform-origin: 50% 80%;
+  }
+  .word:not(.on) {
+    opacity: 0;
+    transition-duration: 0s !important;
+  }
+  .pop:not(.on) {
+    transform: scaleY(0.3);
+  }
+</style>

@@ -2,6 +2,7 @@
   import { GONE, clipUrl, shareClip, type ClipEntry } from "../lib/clips.svelte";
   import Spinner from "./Spinner.svelte";
   import ClipCaption from "./ClipCaption.svelte";
+  import ThumbnailMaker from "./ThumbnailMaker.svelte";
   import YouTubeUpload from "./YouTubeUpload.svelte";
 
   let {
@@ -61,6 +62,7 @@
     {#key clip.id}
       {#if aiEnabled || youtubeEnabled}<ClipCaption {clip} {aiEnabled} />{/if}
       {#if youtubeEnabled}<YouTubeUpload {clip} />{/if}
+      <ThumbnailMaker {clip} />
     {/key}
     <p class="card mt-4 p-4 text-xs leading-relaxed text-ink-2">A copied link works only while the file is on the server. Files are deleted 1 hour after creation. Sharing opens the system share sheet; the app posts only when you press Upload to YouTube.</p>
   {:else if clip.status === "error"}

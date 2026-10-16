@@ -1,5 +1,39 @@
 export type SubtitleStyle = "classic" | "boxed" | "karaoke" | "popup" | "outline" | "custom";
 
+/** Word-by-word reveal inside each cue; applies to every style. */
+export const WORD_ANIMATIONS = { none: "Off", fade: "Fade in", pop: "Pop" } as const;
+export type WordAnimation = keyof typeof WORD_ANIMATIONS;
+
+/** Fade/pop length per word, ms. Same in the burn-in and the preview CSS. */
+export const WORD_ANIMATION_MS = 150;
+
+/**
+ * Splits a cue into words with the ms (from cue start) each one appears. SRT has no word timings,
+ * so the cue is spread by character count: speech time roughly follows the letters spoken.
+ * Whitespace (incl. line breaks) stays attached as separate tokens with `at: -1`.
+ */
+export function wordTimings(text: string, durationMs: number): { text: string; at: number }[] {
+  const tokens = text.split(/(\s+)/).filter(Boolean);
+  const total = tokens.reduce((n, t) => (/\S/.test(t) ? n + t.length : n), 0);
+  let before = 0;
+  return tokens.map((t) => {
+    if (!/\S/.test(t)) return { text: t, at: -1 };
+    const at = Math.floor((before / total) * durationMs);
+    before += t.length;
+    return { text: t, at };
+  });
+}
+
+/** ASS override tags that keep a word hidden until `at` ms into its Dialogue line, then animate it in. */
+function assWordTags(animation: Exclude<WordAnimation, "none">, at: number): string {
+  const end = at + WORD_ANIMATION_MS;
+  // \fscy only: an animated \fscx changes the word's advance, so libass would re-flow the line
+  // and shake the words already shown every frame.
+  return animation === "fade"
+    ? `{\\alpha&HFF&\\t(${at},${end},\\alpha&H00&)}`
+    : `{\\alpha&HFF&\\fscy30\\t(${at},${at + 1},\\alpha&H00&)\\t(${at},${end},\\fscy100)}`;
+}
+
 export interface CustomSubtitleConfig {
   fontFamily: string;
   fontSize: "small" | "medium" | "large" | number;
@@ -258,7 +292,8 @@ export function srtToAss(
   srtContent: string,
   style: SubtitleStyle,
   isShorts: boolean,
-  customConfig?: CustomSubtitleConfig
+  customConfig?: CustomSubtitleConfig,
+  animation: WordAnimation = "none"
 ): string {
   const assStyleStr =
     style === "custom" && customConfig
@@ -294,12 +329,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     const [startStr, endStr] = timeLine.split("-->");
     const textLines = lines.slice(lines.indexOf(timeLine) + 1);
     // Captions come from the video uploader: drop "{...}" so they can't inject ASS override tags.
-    const text = textLines.map((l) => l.replace(/\{[^}]*\}/g, "").replace(/[{}]/g, "")).join("\\N");
+    const text = textLines.map((l) => l.replace(/\{[^}]*\}/g, "").replace(/[{}]/g, "")).join("\n");
     cues.push({ startTime: srtSeconds(startStr), endTime: srtSeconds(endStr), text: uppercase ? text.toUpperCase() : text });
   }
 
   for (const cue of endAtNextStart(cues)) {
-    ass += `Dialogue: 0,${assTime(cue.startTime)},${assTime(cue.endTime)},Default,,0,0,0,,${cue.text}\n`;
+    // Case is applied above, before tags are added: upper-cased tags (\FSCY) would break.
+    const text = animation === "none"
+      ? cue.text
+      : wordTimings(cue.text, (cue.endTime - cue.startTime) * 1000)
+          .map((w) => (w.at < 0 ? w.text : assWordTags(animation, w.at) + w.text))
+          .join("");
+    ass += `Dialogue: 0,${assTime(cue.startTime)},${assTime(cue.endTime)},Default,,0,0,0,,${text.replace(/\n/g, "\\N")}\n`;
   }
 
   return ass;

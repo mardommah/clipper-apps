@@ -159,7 +159,7 @@ async function writeSubtitles(
     const srt = await Bun.file(join(workDir, srtName)).text();
     // A positive delay moves cues later: same as cutting the subtitles that much earlier.
     const shifted = shiftSrt(srt, req.startTime - (req.subtitleDelay ?? 0));
-    const ass = srtToAss(shifted, req.subtitleStyle, req.format === "shorts", req.customSubtitleConfig);
+    const ass = srtToAss(shifted, req.subtitleStyle, req.format === "shorts", req.customSubtitleConfig, req.wordAnimation);
     await Bun.write(join(workDir, "subs.ass"), ass);
     return true;
   } catch (err) {

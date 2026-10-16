@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CustomSubtitleConfig, SubtitleStyle } from "$shared/subtitle-styles";
+  import type { CustomSubtitleConfig, SubtitleStyle, WordAnimation } from "$shared/subtitle-styles";
   import { CLIP_SPEEDS, type ClipFormat } from "$shared/types";
   import { langLabel } from "../lib/lang";
   import SubtitleStyleSelector from "./SubtitleStyleSelector.svelte";
@@ -9,6 +9,7 @@
     subtitleLang: string;
     subtitleStyle: SubtitleStyle;
     customConfig: CustomSubtitleConfig;
+    wordAnimation: WordAnimation;
     availableLanguages: string[];
     /** Shorts crop centre, 0..1 of frame width. */
     cropX: number;
@@ -25,6 +26,7 @@
     subtitleLang = $bindable(),
     subtitleStyle = $bindable(),
     customConfig = $bindable(),
+    wordAnimation = $bindable(),
     availableLanguages,
     cropX = $bindable(),
     autoFrame = $bindable(),
@@ -152,6 +154,6 @@
         {#if subtitleDelay !== 0}<button onclick={() => (subtitleDelay = 0)} class="text-accent underline-offset-2 hover:underline">Reset</button>{/if}
       </p>
     </div>
-    <SubtitleStyleSelector bind:style={subtitleStyle} bind:customConfig {format} />
+    <SubtitleStyleSelector bind:style={subtitleStyle} bind:customConfig bind:animation={wordAnimation} {format} />
   {/if}
 </div>

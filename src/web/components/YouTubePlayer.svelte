@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SUBTITLE_STYLES, customConfigToPreview, endAtNextStart, subtitlePreviewLayout, type CustomSubtitleConfig, type SubtitleStyle } from "$shared/subtitle-styles";
+  import { SUBTITLE_STYLES, customConfigToPreview, endAtNextStart, subtitlePreviewLayout, type CustomSubtitleConfig, type SubtitleStyle, type WordAnimation } from "$shared/subtitle-styles";
   import { parseSrt, type TranscriptLine } from "$shared/transcript-analyzer";
   import type { ClipFormat } from "$shared/types";
   import { formatTime } from "$shared/youtube";
@@ -21,11 +21,12 @@
     speed: number;
     /** Seconds; positive shows subtitles later. */
     subtitleDelay: number;
+    wordAnimation: WordAnimation;
     onready?: (duration: number) => void;
     ontimeupdate?: (time: number) => void;
   }
 
-  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, onready, ontimeupdate }: Props = $props();
+  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, wordAnimation, onready, ontimeupdate }: Props = $props();
 
   let playerError = $state("");
   let playing = $state(false);
@@ -169,6 +170,9 @@
       bottomPercent={layout.bottomPercent}
       text={cue?.text ?? "This is how your subtitle looks"}
       position={layout.position}
+      animation={wordAnimation}
+      elapsedMs={cue ? (currentTime - subtitleDelay - cue.startTime) * 1000 : undefined}
+      durationMs={cue ? (cue.endTime - cue.startTime) * 1000 : undefined}
       overlay
     />
     {#if !cue}<span class="pointer-events-none absolute top-2 left-2 z-10 rounded bg-black/70 px-2 py-1 text-[10px] text-white" aria-hidden="true">Style preview · sample text</span>{/if}
