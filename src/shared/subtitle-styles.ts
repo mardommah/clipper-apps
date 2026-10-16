@@ -1,11 +1,13 @@
 export type SubtitleStyle = "classic" | "boxed" | "karaoke" | "popup" | "outline" | "custom";
 
 /**
- * Word-by-word captions; applies to every style. fade/pop build the line up one word at a time,
- * word shows a single word at a time that pops in (TikTok/CapCut style).
+ * Word-by-word captions (TikTok/CapCut style), any subtitle style: only the word being spoken is on
+ * screen, and it pops or fades in. Building the whole line up word by word was tried and dropped:
+ * users read it as the sentence, not word by word.
  */
-export const WORD_ANIMATIONS = { none: "Off", fade: "Fade in", pop: "Pop in", word: "One word" } as const;
-export type WordAnimation = keyof typeof WORD_ANIMATIONS;
+export const WORD_ANIMATIONS = { none: "Off", pop: "Pop", fade: "Fade" } as const;
+// "word" = the old name of pop, still in jobs queued before the rename.
+export type WordAnimation = keyof typeof WORD_ANIMATIONS | "word";
 
 /** Fade/pop length per word, ms. Same in the burn-in and the preview CSS. */
 export const WORD_ANIMATION_MS = 150;
@@ -27,18 +29,11 @@ export function wordTimings(text: string, durationMs: number): { text: string; a
   });
 }
 
-/** Pop for a word shown alone: \fscx is safe here, there is no line to re-flow. */
-const ASS_WORD_POP = `{\\fscx60\\fscy60\\t(0,90,\\fscx112\\fscy112)\\t(90,${WORD_ANIMATION_MS},\\fscx100\\fscy100)}`;
-
-/** ASS override tags that keep a word hidden until `at` ms into its Dialogue line, then animate it in. */
-function assWordTags(animation: "fade" | "pop", at: number): string {
-  const end = at + WORD_ANIMATION_MS;
-  // \fscy only: an animated \fscx changes the word's advance, so libass would re-flow the line
-  // and shake the words already shown every frame.
-  return animation === "fade"
-    ? `{\\alpha&HFF&\\t(${at},${end},\\alpha&H00&)}`
-    : `{\\alpha&HFF&\\fscy30\\t(${at},${at + 1},\\alpha&H00&)\\t(${at},${end},\\fscy100)}`;
-}
+/** Tags at the start of each one-word Dialogue: pop = scale 60 -> 112 -> 100%, fade = alpha in. */
+const ASS_WORD_IN = {
+  pop: `{\\fscx60\\fscy60\\t(0,90,\\fscx112\\fscy112)\\t(90,${WORD_ANIMATION_MS},\\fscx100\\fscy100)}`,
+  fade: `{\\fad(${WORD_ANIMATION_MS},0)}`,
+};
 
 export interface CustomSubtitleConfig {
   fontFamily: string;
@@ -340,23 +335,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   }
 
   for (const cue of endAtNextStart(cues)) {
-    // Case is applied above, before tags are added: upper-cased tags (\FSCY) would break.
-    if (animation === "word") {
+    // Case is applied above, before tags are added: upper-cased tags (\FSCX) would break.
+    if (animation !== "none") {
+      const tags = ASS_WORD_IN[animation === "fade" ? "fade" : "pop"];
       const words = wordTimings(cue.text, (cue.endTime - cue.startTime) * 1000).filter((w) => w.at >= 0);
       words.forEach((w, i) => {
         const start = cue.startTime + w.at / 1000;
         const end = i + 1 < words.length ? cue.startTime + words[i + 1].at / 1000 : cue.endTime;
         if (assTime(end) !== assTime(start))
-          ass += `Dialogue: 0,${assTime(start)},${assTime(end)},Default,,0,0,0,,${ASS_WORD_POP}${w.text}\n`;
+          ass += `Dialogue: 0,${assTime(start)},${assTime(end)},Default,,0,0,0,,${tags}${w.text}\n`;
       });
       continue;
     }
-    const text = animation === "none"
-      ? cue.text
-      : wordTimings(cue.text, (cue.endTime - cue.startTime) * 1000)
-          .map((w) => (w.at < 0 ? w.text : assWordTags(animation, w.at) + w.text))
-          .join("");
-    ass += `Dialogue: 0,${assTime(cue.startTime)},${assTime(cue.endTime)},Default,,0,0,0,,${text.replace(/\n/g, "\\N")}\n`;
+    ass += `Dialogue: 0,${assTime(cue.startTime)},${assTime(cue.endTime)},Default,,0,0,0,,${cue.text.replace(/\n/g, "\\N")}\n`;
   }
 
   return ass;

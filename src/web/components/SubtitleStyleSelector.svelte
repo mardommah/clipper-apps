@@ -53,7 +53,7 @@
 
   <div>
     <span class="block text-xs text-ink-3 mb-2">Word by word</span>
-    <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div class="grid grid-cols-3 gap-2">
       {#each Object.entries(WORD_ANIMATIONS) as [key, label] (key)}
         <button
           onclick={() => (animation = key as WordAnimation)}
@@ -68,7 +68,7 @@
       {/each}
     </div>
     {#if animation !== "none"}
-      <p class="mt-2 text-xs text-ink-3">{animation === "word" ? "Only the spoken word is on screen and pops in." : "Each line builds up one word at a time."} Captions carry no word timing, so words are spread across the line by length.</p>
+      <p class="mt-2 text-xs text-ink-3">Only the spoken word is on screen, one word at a time. Captions carry no word timing, so each line is split across its words by length.</p>
     {/if}
   </div>
 

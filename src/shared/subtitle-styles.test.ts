@@ -79,25 +79,24 @@ love
   ]);
 });
 
-test("word reveal: words spread by length, tags added after case change, line breaks kept", () => {
+test("wordTimings spreads a cue over its words by length", () => {
   expect(wordTimings("ab cd", 1000)).toEqual([{ text: "ab", at: 0 }, { text: " ", at: -1 }, { text: "cd", at: 500 }]);
-
-  const pop = srtToAss("1\n00:00:01,000 --> 00:00:03,000\nHello big\nworld\n", "karaoke", false, undefined, "pop");
-  const line = pop.split("\n").find((l) => l.startsWith("Dialogue:"))!;
-  expect(line).toContain("{\\alpha&HFF&\\fscy30\\t(0,1,\\alpha&H00&)\\t(0,150,\\fscy100)}HELLO");
-  expect(line).toContain("\\N{\\alpha&HFF&");
-  expect(line).not.toContain("FSCY");
-
-  const fade = srtToAss(srt, "classic", false, undefined, "fade");
-  expect(fade).toContain("{\\alpha&HFF&\\t(1000,1150,\\alpha&H00&)}world");
-  expect(srtToAss(srt, "classic", false)).toContain(",,Hello world");
 });
 
-test("one word: each word is its own event from its start to the next word, with a pop", () => {
-  const ass = srtToAss("1\n00:00:01,000 --> 00:00:03,000\nHello world\n", "karaoke", false, undefined, "word");
+test("one word: each word is its own event from its start to the next word, with a pop or fade", () => {
+  const ass = srtToAss("1\n00:00:01,000 --> 00:00:03,000\nHello world\n", "karaoke", false, undefined, "pop");
   const lines = ass.split("\n").filter((l) => l.startsWith("Dialogue:"));
   expect(lines).toHaveLength(2);
   expect(lines[0]).toStartWith("Dialogue: 0,0:00:01.00,0:00:02.00,");
   expect(lines[0]).toEndWith("\\fscx100\\fscy100)}HELLO");
   expect(lines[1]).toStartWith("Dialogue: 0,0:00:02.00,0:00:03.00,");
+});
+
+test("fade is one word at a time too; the old 'word' value still renders as pop", () => {
+  const dialogues = (ass: string) => ass.split("\n").filter((l) => l.startsWith("Dialogue:"));
+  const fade = dialogues(srtToAss(srt, "classic", false, undefined, "fade"));
+  expect(fade).toHaveLength(2);
+  expect(fade[1]).toEndWith("{\\fad(150,0)}world");
+  expect(dialogues(srtToAss(srt, "classic", false, undefined, "word"))).toEqual(dialogues(srtToAss(srt, "classic", false, undefined, "pop")));
+  expect(dialogues(srtToAss(srt, "classic", false))).toEqual(["Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Hello world"]);
 });

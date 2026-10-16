@@ -30,7 +30,7 @@
   });
   const words = $derived(animation === "none" ? [] : wordTimings(text, demo ? DEMO_MS : (durationMs ?? 0)));
   const clock = $derived(elapsedMs ?? demoMs);
-  // "One word": the last word that has started (index into `words`, so the pop restarts per word).
+  // The word on screen: the last one that has started (index, so the animation restarts per word).
   const current = $derived(words.findLastIndex((w) => w.at >= 0 && clock >= w.at));
 </script>
 
@@ -64,38 +64,31 @@
   >
     {#if animation === "none"}
       {text}
-    {:else if animation === "word"}
-      {#key current}<span class="word-pop" style:animation-duration="{WORD_ANIMATION_MS}ms">{words[current]?.text ?? words.find((w) => w.at >= 0)?.text}</span>{/key}
     {:else}
-      {#each words as word, i (i)}{#if word.at < 0}{word.text}{:else}<span class="word {animation}" class:on={clock >= word.at} style:transition-duration="{WORD_ANIMATION_MS}ms">{word.text}</span>{/if}{/each}
+      <!-- One word at a time; {#key} restarts the animation for each word. -->
+      {#key current}<span class="word-in {animation === 'fade' ? 'fade' : 'pop'}" style:animation-duration="{WORD_ANIMATION_MS}ms">{words[current]?.text ?? words.find((w) => w.at >= 0)?.text}</span>{/key}
     {/if}
   </span>
 </div>
 
 <style>
-  /* Mirrors assWordTags(): fade = alpha, pop = vertical scale from 30% (no horizontal scale, as in libass). */
-  .word {
+  /* Mirrors ASS_WORD_IN: pop = 60% -> 112% -> 100%, fade = alpha in. */
+  .word-in {
     display: inline-block;
-    transition-property: opacity, transform;
-    transition-timing-function: ease-out;
-    transform-origin: 50% 80%;
-  }
-  .word:not(.on) {
-    opacity: 0;
-    transition-duration: 0s !important;
-  }
-  .pop:not(.on) {
-    transform: scaleY(0.3);
-  }
-  /* Mirrors ASS_WORD_POP: 60% -> 112% -> 100%. */
-  .word-pop {
-    display: inline-block;
-    animation-name: word-pop;
     animation-timing-function: ease-out;
+  }
+  .pop {
+    animation-name: word-pop;
+  }
+  .fade {
+    animation-name: word-fade;
   }
   @keyframes word-pop {
     0% { transform: scale(0.6); }
     60% { transform: scale(1.12); }
     100% { transform: scale(1); }
+  }
+  @keyframes word-fade {
+    from { opacity: 0; }
   }
 </style>
