@@ -100,3 +100,13 @@ test("fade is one word at a time too; the old 'word' value still renders as pop"
   expect(dialogues(srtToAss(srt, "classic", false, undefined, "word"))).toEqual(dialogues(srtToAss(srt, "classic", false, undefined, "pop")));
   expect(dialogues(srtToAss(srt, "classic", false))).toEqual(["Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Hello world"]);
 });
+
+test("word-by-word captions sit in the middle of the frame, in export and preview", () => {
+  const style = (ass: string) => ass.split("\n").find((l) => l.startsWith("Style:"))!.split(",");
+  // ..., Alignment(18), MarginL, MarginR, MarginV(21)
+  const pop = style(srtToAss(srt, "classic", true, undefined, "pop"));
+  expect([pop[18], pop[21]]).toEqual(["5", "0"]);
+  expect(style(srtToAss(srt, "classic", true))[18]).toBe("2");
+  expect(subtitlePreviewLayout("classic", true, undefined, "pop").position).toBe("center");
+  expect(subtitlePreviewLayout("classic", true).position).toBe("bottom");
+});

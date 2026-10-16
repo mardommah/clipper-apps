@@ -29,8 +29,11 @@ const MIN_FACE_WIDTH = 0.025; // smaller = background crowd, audience, thumbnail
 const MAX_STEP = 0.12; // a face moves at most this far (fraction of width) between samples (0.5 s)
 const MIN_PRESENCE = 0.3; // subject must show up in this share of a shot's samples
 // The camera holds while the subject stays this close to the crop centre, then pans to it. Keeps
-// head nods and detector jitter from shaking the crop; the 9:16 window is ~0.32 of the width.
-const DEADZONE = 0.04;
+// head nods and detector jitter from shaking the crop; the 9:16 window is ~0.32 of the width, so
+// 0.025 = the face at most ~8% of the crop off centre. 0.04 left faces visibly off centre.
+const DEADZONE = 0.025;
+// A cut reframes anyway, so jump straight onto the face; only skip jumps too small to notice.
+const CUT_SNAP = 0.005;
 
 /**
  * Like a camera operator: pick the most prominent person per shot (hard cut to hard cut), follow
@@ -50,7 +53,7 @@ export function planCrop(scan: FaceScan, fallback: number): CropKey[] {
     const end = starts[i + 1] ?? Infinity;
     const path = subjectPath(scan.samples.filter((s) => s.n >= start && s.n < end)) ?? [{ n: start, x: fallback }];
     if (keys.length === 0) key(0, (camera = path[0].x));
-    else if (Math.abs(path[0].x - camera) > DEADZONE) {
+    else if (Math.abs(path[0].x - camera) > CUT_SNAP) {
       key(start, camera); // hold until the cut, then jump
       key(start, (camera = path[0].x));
     }

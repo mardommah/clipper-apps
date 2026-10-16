@@ -48,7 +48,7 @@ test("planCrop merges neighbouring shots with nearly the same position", () => {
   const shots = planCrop(
     scan([50], [
       { n: 0, faces: [[0.4, 0.1, 0.9]] },
-      { n: 50, faces: [[0.41, 0.1, 0.9]] },
+      { n: 50, faces: [[0.403, 0.1, 0.9]] }, // below CUT_SNAP: not worth a jump
     ]),
     0.5
   );

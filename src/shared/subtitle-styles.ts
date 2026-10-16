@@ -296,10 +296,7 @@ export function srtToAss(
   customConfig?: CustomSubtitleConfig,
   animation: WordAnimation = "none"
 ): string {
-  const assStyleStr =
-    style === "custom" && customConfig
-      ? customConfigToAssStyle(customConfig, isShorts)
-      : SUBTITLE_STYLES[style].assStyle({ isShorts });
+  const assStyleStr = assStyleFor(style, isShorts, customConfig, animation);
 
   const resX = isShorts ? 1080 : 1920;
   const resY = isShorts ? 1920 : 1080;
@@ -388,12 +385,20 @@ function parseAssStyleParams(styleStr: string): Record<string, string> {
  */
 const ASS_TO_CSS_SIZE = 64 / 71.6;
 
-/** Layout used by the video preview, read from the same ASS settings as export. */
-export function subtitlePreviewLayout(style: SubtitleStyle, isShorts: boolean, customConfig?: CustomSubtitleConfig) {
-  const assStyle = style === "custom" && customConfig
+/**
+ * ASS style settings for export AND preview. Word-by-word captions sit in the middle of the frame
+ * (CapCut style) whatever the style says; later keys win in parseAssStyleParams().
+ */
+function assStyleFor(style: SubtitleStyle, isShorts: boolean, customConfig?: CustomSubtitleConfig, animation: WordAnimation = "none") {
+  const base = style === "custom" && customConfig
     ? customConfigToAssStyle(customConfig, isShorts)
     : SUBTITLE_STYLES[style].assStyle({ isShorts });
-  const params = parseAssStyleParams(assStyle);
+  return animation === "none" ? base : `${base},Alignment=5,MarginV=0`;
+}
+
+/** Layout used by the video preview, read from the same ASS settings as export. */
+export function subtitlePreviewLayout(style: SubtitleStyle, isShorts: boolean, customConfig?: CustomSubtitleConfig, animation: WordAnimation = "none") {
+  const params = parseAssStyleParams(assStyleFor(style, isShorts, customConfig, animation));
   const outputHeight = isShorts ? 1920 : 1080;
   return {
     fontFamily: params.FontName ?? "Arial",

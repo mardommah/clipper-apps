@@ -75,7 +75,7 @@
     const half = 0.5 / SHORTS_SCALE;
     return `${(0.5 - Math.min(1 - half, Math.max(half, center)) * SHORTS_SCALE) * 100}%`;
   });
-  const layout = $derived(subtitlePreviewLayout(subtitleStyle, format === "shorts", customConfig));
+  const layout = $derived(subtitlePreviewLayout(subtitleStyle, format === "shorts", customConfig, wordAnimation));
 
   $effect(() => {
     const id = videoId;
