@@ -92,3 +92,12 @@ test("word reveal: words spread by length, tags added after case change, line br
   expect(fade).toContain("{\\alpha&HFF&\\t(1000,1150,\\alpha&H00&)}world");
   expect(srtToAss(srt, "classic", false)).toContain(",,Hello world");
 });
+
+test("one word: each word is its own event from its start to the next word, with a pop", () => {
+  const ass = srtToAss("1\n00:00:01,000 --> 00:00:03,000\nHello world\n", "karaoke", false, undefined, "word");
+  const lines = ass.split("\n").filter((l) => l.startsWith("Dialogue:"));
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toStartWith("Dialogue: 0,0:00:01.00,0:00:02.00,");
+  expect(lines[0]).toEndWith("\\fscx100\\fscy100)}HELLO");
+  expect(lines[1]).toStartWith("Dialogue: 0,0:00:02.00,0:00:03.00,");
+});

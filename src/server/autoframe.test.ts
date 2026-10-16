@@ -14,7 +14,8 @@ test("planCrop holds the median face position per shot and reframes on cuts", ()
     ]),
     0.5
   );
-  expect(shots).toEqual([{ start: 0, center: 0.31 }, { start: 100, center: 0.72 }]);
+  // Shot 1 drifts 0.02 (inside the deadzone): held. Shot 2 jumps at the cut.
+  expect(shots).toEqual([{ n: 0, center: 0.3 }, { n: 100, center: 0.3 }, { n: 100, center: 0.7 }]);
 });
 
 test("planCrop prefers the bigger, persistent face and ignores tiny background faces", () => {
@@ -25,7 +26,7 @@ test("planCrop prefers the bigger, persistent face and ignores tiny background f
     ]),
     0.5
   );
-  expect(shots).toEqual([{ start: 0, center: 0.21 }]);
+  expect(shots).toEqual([{ n: 0, center: 0.2 }]);
 });
 
 test("planCrop falls back to the manual position when a shot has no steady face", () => {
@@ -39,7 +40,7 @@ test("planCrop falls back to the manual position when a shot has no steady face"
     ]),
     0.6
   );
-  expect(shots).toEqual([{ start: 0, center: 0.3 }, { start: 100, center: 0.6 }]);
+  expect(shots).toEqual([{ n: 0, center: 0.3 }, { n: 100, center: 0.3 }, { n: 100, center: 0.6 }]);
 });
 
 test("planCrop merges neighbouring shots with nearly the same position", () => {
@@ -50,12 +51,44 @@ test("planCrop merges neighbouring shots with nearly the same position", () => {
     ]),
     0.5
   );
-  expect(shots).toEqual([{ start: 0, center: 0.4 }]);
+  expect(shots).toEqual([{ n: 0, center: 0.4 }]);
+});
+
+test("planCrop follows a person moving inside one long shot (single camera)", () => {
+  const keys = planCrop(
+    scan([], [
+      { n: 0, faces: [[0.3, 0.1, 0.9]] },
+      { n: 12, faces: [[0.3, 0.1, 0.9]] },
+      { n: 24, faces: [[0.4, 0.1, 0.9]] },
+      { n: 36, faces: [[0.5, 0.1, 0.9]] },
+      { n: 48, faces: [[0.6, 0.1, 0.9]] },
+      { n: 60, faces: [[0.6, 0.1, 0.9]] },
+    ]),
+    0.5
+  );
+  // Before: one position for the whole shot (or the manual fallback). Now it pans after the person.
+  expect(keys[0]).toEqual({ n: 0, center: 0.3 });
+  expect(keys.at(-1)!.center).toBe(0.6);
+  expect(keys.every((k, i) => i === 0 || k.n > keys[i - 1].n)).toBe(true); // pans, no jumps
+});
+
+test("planCrop ignores a one-sample detector glitch and keeps the subject over a passer-by", () => {
+  const keys = planCrop(
+    scan([], [
+      { n: 0, faces: [[0.3, 0.12, 0.9]] },
+      { n: 12, faces: [[0.3, 0.12, 0.9], [0.8, 0.06, 0.9]] },
+      { n: 24, faces: [[0.42, 0.12, 0.9]] },
+      { n: 36, faces: [[0.31, 0.12, 0.9]] },
+      { n: 48, faces: [[0.3, 0.12, 0.9]] },
+    ]),
+    0.5
+  );
+  expect(keys).toEqual([{ n: 0, center: 0.3 }]);
 });
 
 test("cropX builds a flat per-frame expression clamped to the frame", () => {
-  expect(cropX([{ start: 0, center: 0.5 }])).toBe("clip(iw*(0.5)-ow/2,0,iw-ow)");
-  expect(cropX([{ start: 0, center: 0.3 }, { start: 100, center: 0.7 }, { start: 250, center: 0.5 }])).toBe(
-    "clip(iw*(0.3+0.4*gte(n,100)+-0.2*gte(n,250))-ow/2,0,iw-ow)"
+  expect(cropX([{ n: 0, center: 0.5 }])).toBe("clip(iw*(0.5)-ow/2,0,iw-ow)");
+  expect(cropX([{ n: 0, center: 0.3 }, { n: 100, center: 0.3 }, { n: 100, center: 0.7 }, { n: 250, center: 0.5 }])).toBe(
+    "clip(iw*(0.3+0.4*gte(n,100)+-0.2*(clip(n,100,250)-100)/150)-ow/2,0,iw-ow)"
   );
 });

@@ -1,7 +1,10 @@
 export type SubtitleStyle = "classic" | "boxed" | "karaoke" | "popup" | "outline" | "custom";
 
-/** Word-by-word reveal inside each cue; applies to every style. */
-export const WORD_ANIMATIONS = { none: "Off", fade: "Fade in", pop: "Pop" } as const;
+/**
+ * Word-by-word captions; applies to every style. fade/pop build the line up one word at a time,
+ * word shows a single word at a time that pops in (TikTok/CapCut style).
+ */
+export const WORD_ANIMATIONS = { none: "Off", fade: "Fade in", pop: "Pop in", word: "One word" } as const;
 export type WordAnimation = keyof typeof WORD_ANIMATIONS;
 
 /** Fade/pop length per word, ms. Same in the burn-in and the preview CSS. */
@@ -24,8 +27,11 @@ export function wordTimings(text: string, durationMs: number): { text: string; a
   });
 }
 
+/** Pop for a word shown alone: \fscx is safe here, there is no line to re-flow. */
+const ASS_WORD_POP = `{\\fscx60\\fscy60\\t(0,90,\\fscx112\\fscy112)\\t(90,${WORD_ANIMATION_MS},\\fscx100\\fscy100)}`;
+
 /** ASS override tags that keep a word hidden until `at` ms into its Dialogue line, then animate it in. */
-function assWordTags(animation: Exclude<WordAnimation, "none">, at: number): string {
+function assWordTags(animation: "fade" | "pop", at: number): string {
   const end = at + WORD_ANIMATION_MS;
   // \fscy only: an animated \fscx changes the word's advance, so libass would re-flow the line
   // and shake the words already shown every frame.
@@ -335,6 +341,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
   for (const cue of endAtNextStart(cues)) {
     // Case is applied above, before tags are added: upper-cased tags (\FSCY) would break.
+    if (animation === "word") {
+      const words = wordTimings(cue.text, (cue.endTime - cue.startTime) * 1000).filter((w) => w.at >= 0);
+      words.forEach((w, i) => {
+        const start = cue.startTime + w.at / 1000;
+        const end = i + 1 < words.length ? cue.startTime + words[i + 1].at / 1000 : cue.endTime;
+        if (assTime(end) !== assTime(start))
+          ass += `Dialogue: 0,${assTime(start)},${assTime(end)},Default,,0,0,0,,${ASS_WORD_POP}${w.text}\n`;
+      });
+      continue;
+    }
     const text = animation === "none"
       ? cue.text
       : wordTimings(cue.text, (cue.endTime - cue.startTime) * 1000)

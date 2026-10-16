@@ -96,7 +96,7 @@ async function shortsCropX(workDir: string, req: ClipRequest, progress: (msg: st
       console.warn(`[clip] auto-frame skipped: ${err instanceof Error ? err.message : err}`);
     }
   }
-  return cropX([{ start: 0, center: fallback }]);
+  return cropX([{ n: 0, center: fallback }]);
 }
 
 const thumbnailJobs = new Map<string, Promise<string | null>>();

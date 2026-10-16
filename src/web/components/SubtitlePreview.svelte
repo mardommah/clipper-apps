@@ -11,24 +11,27 @@
     fontSize?: string;
     bottomPercent?: number;
     animation?: WordAnimation;
-    /** Overlay: ms into the current cue and its length; omitted = every word shown (sample text). */
+    /** Ms into the current cue and its length; omitted = sample text, the reveal replays on a loop. */
     elapsedMs?: number;
     durationMs?: number;
   }
 
   let { preview, fontFamily, text, class: className = "h-24 pb-3", overlay = false, position = "bottom", fontSize, bottomPercent = 4, animation = "none", elapsedMs, durationMs }: Props = $props();
 
-  // Style picker has no video clock: replay the reveal on a loop so the effect is visible.
+  // Sample text has no video clock: replay the reveal on a loop so the effect is visible.
   const DEMO_MS = 2400;
   let demoMs = $state(0);
+  const demo = $derived(elapsedMs === undefined);
   $effect(() => {
-    if (overlay || animation === "none") return;
+    if (!demo || animation === "none") return;
     const started = performance.now();
     const timer = setInterval(() => (demoMs = (performance.now() - started) % (DEMO_MS + 1200)), 50);
     return () => clearInterval(timer);
   });
-  const words = $derived(animation === "none" ? [] : wordTimings(text, overlay ? (durationMs ?? 0) : DEMO_MS));
-  const clock = $derived(overlay ? (elapsedMs ?? Infinity) : demoMs);
+  const words = $derived(animation === "none" ? [] : wordTimings(text, demo ? DEMO_MS : (durationMs ?? 0)));
+  const clock = $derived(elapsedMs ?? demoMs);
+  // "One word": the last word that has started (index into `words`, so the pop restarts per word).
+  const current = $derived(words.findLastIndex((w) => w.at >= 0 && clock >= w.at));
 </script>
 
 <div
@@ -61,6 +64,8 @@
   >
     {#if animation === "none"}
       {text}
+    {:else if animation === "word"}
+      {#key current}<span class="word-pop" style:animation-duration="{WORD_ANIMATION_MS}ms">{words[current]?.text ?? words.find((w) => w.at >= 0)?.text}</span>{/key}
     {:else}
       {#each words as word, i (i)}{#if word.at < 0}{word.text}{:else}<span class="word {animation}" class:on={clock >= word.at} style:transition-duration="{WORD_ANIMATION_MS}ms">{word.text}</span>{/if}{/each}
     {/if}
@@ -81,5 +86,16 @@
   }
   .pop:not(.on) {
     transform: scaleY(0.3);
+  }
+  /* Mirrors ASS_WORD_POP: 60% -> 112% -> 100%. */
+  .word-pop {
+    display: inline-block;
+    animation-name: word-pop;
+    animation-timing-function: ease-out;
+  }
+  @keyframes word-pop {
+    0% { transform: scale(0.6); }
+    60% { transform: scale(1.12); }
+    100% { transform: scale(1); }
   }
 </style>
