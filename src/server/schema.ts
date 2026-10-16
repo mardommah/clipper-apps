@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { WORD_ANIMATIONS, type WordAnimation } from "$shared/subtitle-styles";
+import { WORD_ANIMATIONS, WORD_POSITIONS, type WordAnimation, type WordPosition } from "$shared/subtitle-styles";
 import { CLIP_SPEEDS, TRENDING_CATEGORIES, type TrendingCategory } from "$shared/types";
 
 // These values end up as yt-dlp/ffmpeg arguments and inside ASS files — keep them strict.
@@ -48,6 +48,7 @@ export const clipRequest = z
     subtitleStyle: z.enum(["classic", "boxed", "karaoke", "popup", "outline", "custom"]).default("karaoke"),
     customSubtitleConfig: customSubtitleConfig.optional(),
     wordAnimation: z.enum(Object.keys(WORD_ANIMATIONS) as [WordAnimation, ...WordAnimation[]]).default("none"),
+    wordPosition: z.enum(Object.keys(WORD_POSITIONS) as [WordPosition, ...WordPosition[]]).default("center"),
     push: pushSubscription.optional(),
   })
   .refine((r) => r.endTime > r.startTime, "End time must be greater than start time")

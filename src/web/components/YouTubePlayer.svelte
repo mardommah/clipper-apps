@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { SUBTITLE_STYLES, customConfigToPreview, endAtNextStart, subtitlePreviewLayout, type CustomSubtitleConfig, type SubtitleStyle, type WordAnimation } from "$shared/subtitle-styles";
+  import { SUBTITLE_STYLES, customConfigToPreview, endAtNextStart, subtitlePreviewLayout, type CustomSubtitleConfig, type SubtitleStyle, type WordAnimation, type WordPosition } from "$shared/subtitle-styles";
   import { centerAt, planCrop, type FaceScan } from "$shared/framing";
   import { parseSrt, type TranscriptLine } from "$shared/transcript-analyzer";
   import type { ClipFormat } from "$shared/types";
   import { formatTime } from "$shared/youtube";
+  import { untrack } from "svelte";
   import { api } from "../lib/api";
   import SubtitlePreview from "./SubtitlePreview.svelte";
 
@@ -23,13 +24,14 @@
     /** Seconds; positive shows subtitles later. */
     subtitleDelay: number;
     wordAnimation: WordAnimation;
+    wordPosition: WordPosition;
     /** Shorts + Follow faces: the crop is decided while rendering, the preview only has the fallback. */
     following?: boolean;
     onready?: (duration: number) => void;
     ontimeupdate?: (time: number) => void;
   }
 
-  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, wordAnimation, following = false, onready, ontimeupdate }: Props = $props();
+  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, wordAnimation, wordPosition, following = false, onready, ontimeupdate }: Props = $props();
 
   let playerError = $state("");
   let playing = $state(false);
@@ -69,13 +71,24 @@
     }
   }
 
+  // Follow faces in the editor: scan by itself once the range has stopped changing for a moment.
+  // Same 10 min cap as a clip; a freshly opened video spans its whole length until a range is picked.
+  const MAX_SCAN_SECONDS = 600;
+  const scannable = $derived(endTime > startTime && endTime - startTime <= MAX_SCAN_SECONDS);
+  $effect(() => {
+    if (format !== "shorts" || !following || !scannable) return;
+    if (untrack(() => framing?.key) === rangeKey) return;
+    const timer = setTimeout(previewFraming, 1500);
+    return () => clearTimeout(timer);
+  });
+
   // The 16:9 player is 316.05% of the 9:16 window wide; slide it so the window matches the server crop.
   const SHORTS_SCALE = 3.1605;
   const playerLeft = $derived.by(() => {
     const half = 0.5 / SHORTS_SCALE;
     return `${(0.5 - Math.min(1 - half, Math.max(half, center)) * SHORTS_SCALE) * 100}%`;
   });
-  const layout = $derived(subtitlePreviewLayout(subtitleStyle, format === "shorts", customConfig, wordAnimation));
+  const layout = $derived(subtitlePreviewLayout(subtitleStyle, format === "shorts", customConfig, wordAnimation, wordPosition));
 
   $effect(() => {
     const id = videoId;
@@ -230,16 +243,13 @@
 {#if format === "shorts" && following}
   {@const current = framing?.key === rangeKey ? framing : null}
   <div class="mx-auto mt-3 max-w-[360px]">
-    <button onclick={previewFraming} disabled={current?.status === "pending" || Boolean(plan)} class="btn btn-quiet w-full">
-      {current?.status === "pending" ? "Finding faces..." : plan ? "Framing preview on" : "Preview framing"}
-    </button>
-    <p class="mt-2 text-xs {current?.status === 'error' ? 'text-warn' : 'text-ink-3'}" aria-live="polite">
-      {#if current?.status === "pending"}Downloading this range and finding faces. Takes about as long as the clip itself; the clip reuses the result.
-      {:else if current?.status === "error"}{current.error}
-      {:else if plan}Play the range: the preview moves like the final crop.
-      {:else if framing}Range changed. Preview framing again.
-      {:else}See where the crop goes before you clip. Downloads this range on the server.{/if}
+    <p class="text-xs {current?.status === 'error' ? 'text-warn' : 'text-ink-3'}" aria-live="polite">
+      {#if current?.status === "error"}{current.error}
+      {:else if plan}Following faces: play the range, the preview moves like the final crop.
+      {:else if !scannable}Pick a range of 10 minutes or less and the preview follows faces too.
+      {:else}Finding faces in this range on the server. The preview follows them once done; the clip reuses the result.{/if}
     </p>
+    {#if current?.status === "error"}<button onclick={previewFraming} class="btn btn-quiet mt-2 w-full">Try again</button>{/if}
   </div>
 {/if}
 {#if playerError}

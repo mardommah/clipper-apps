@@ -110,3 +110,12 @@ test("word-by-word captions sit in the middle of the frame, in export and previe
   expect(subtitlePreviewLayout("classic", true, undefined, "pop").position).toBe("center");
   expect(subtitlePreviewLayout("classic", true).position).toBe("bottom");
 });
+
+test("word-by-word position can be bottom: the style's margin, or the usual one for centred styles", () => {
+  const style = (ass: string) => ass.split("\n").find((l) => l.startsWith("Style:"))!.split(",");
+  const classic = style(srtToAss(srt, "classic", true, undefined, "pop", "bottom"));
+  expect([classic[18], classic[21]]).toEqual(["2", "80"]);
+  const popup = style(srtToAss(srt, "popup", true, undefined, "pop", "bottom"));
+  expect([popup[18], popup[21]]).toEqual(["2", "80"]);
+  expect(subtitlePreviewLayout("popup", true, undefined, "pop", "bottom").position).toBe("bottom");
+});

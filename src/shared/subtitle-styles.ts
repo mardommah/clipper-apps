@@ -9,6 +9,10 @@ export const WORD_ANIMATIONS = { none: "Off", pop: "Pop", fade: "Fade" } as cons
 // "word" = the old name of pop, still in jobs queued before the rename.
 export type WordAnimation = keyof typeof WORD_ANIMATIONS | "word";
 
+/** Where word-by-word captions sit. Center by default (CapCut style); bottom keeps the style's margin. */
+export const WORD_POSITIONS = { center: "Center", bottom: "Bottom" } as const;
+export type WordPosition = keyof typeof WORD_POSITIONS;
+
 /** Fade/pop length per word, ms. Same in the burn-in and the preview CSS. */
 export const WORD_ANIMATION_MS = 150;
 
@@ -294,9 +298,10 @@ export function srtToAss(
   style: SubtitleStyle,
   isShorts: boolean,
   customConfig?: CustomSubtitleConfig,
-  animation: WordAnimation = "none"
+  animation: WordAnimation = "none",
+  wordPosition: WordPosition = "center"
 ): string {
-  const assStyleStr = assStyleFor(style, isShorts, customConfig, animation);
+  const assStyleStr = assStyleFor(style, isShorts, customConfig, animation, wordPosition);
 
   const resX = isShorts ? 1080 : 1920;
   const resY = isShorts ? 1920 : 1080;
@@ -389,16 +394,33 @@ const ASS_TO_CSS_SIZE = 64 / 71.6;
  * ASS style settings for export AND preview. Word-by-word captions sit in the middle of the frame
  * (CapCut style) whatever the style says; later keys win in parseAssStyleParams().
  */
-function assStyleFor(style: SubtitleStyle, isShorts: boolean, customConfig?: CustomSubtitleConfig, animation: WordAnimation = "none") {
+function assStyleFor(
+  style: SubtitleStyle,
+  isShorts: boolean,
+  customConfig?: CustomSubtitleConfig,
+  animation: WordAnimation = "none",
+  wordPosition: WordPosition = "center"
+) {
   const base = style === "custom" && customConfig
     ? customConfigToAssStyle(customConfig, isShorts)
     : SUBTITLE_STYLES[style].assStyle({ isShorts });
-  return animation === "none" ? base : `${base},Alignment=5,MarginV=0`;
+  if (animation === "none") return base;
+  if (wordPosition === "center") return `${base},Alignment=5,MarginV=0`;
+  // Bottom: the style's own margin, or the usual bottom margin when the style is centred (Pop-up).
+  const params = parseAssStyleParams(base);
+  const marginV = params.Alignment === "5" ? (isShorts ? 80 : 40) : (params.MarginV ?? 40);
+  return `${base},Alignment=2,MarginV=${marginV}`;
 }
 
 /** Layout used by the video preview, read from the same ASS settings as export. */
-export function subtitlePreviewLayout(style: SubtitleStyle, isShorts: boolean, customConfig?: CustomSubtitleConfig, animation: WordAnimation = "none") {
-  const params = parseAssStyleParams(assStyleFor(style, isShorts, customConfig, animation));
+export function subtitlePreviewLayout(
+  style: SubtitleStyle,
+  isShorts: boolean,
+  customConfig?: CustomSubtitleConfig,
+  animation: WordAnimation = "none",
+  wordPosition: WordPosition = "center"
+) {
+  const params = parseAssStyleParams(assStyleFor(style, isShorts, customConfig, animation, wordPosition));
   const outputHeight = isShorts ? 1920 : 1080;
   return {
     fontFamily: params.FontName ?? "Arial",

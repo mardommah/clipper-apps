@@ -71,7 +71,7 @@ Each is off until its keys are set; the UI hides it.
 
 | Feature | Keys |
 |---|---|
-| AI moments | `SUMOPOD_API_KEY` and/or `CF_ACCOUNT_ID` + `CF_AI_TOKEN` (Cloudflare Workers AI) |
+| AI moments | `HERMES_BASE_URL` (self-hosted Hermes, tried first), `SUMOPOD_API_KEY` and/or `CF_ACCOUNT_ID` + `CF_AI_TOKEN` (Cloudflare Workers AI) |
 | Trending podcasts | `YOUTUBE_API_KEY` (YouTube Data API v3, restrict the key to that API) |
 | Web Push | `make vapid-keys` writes `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` |
 | Follow faces (Shorts) | `FACE_PYTHON` pointing at a Python with OpenCV |

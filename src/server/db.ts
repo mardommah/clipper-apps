@@ -22,6 +22,9 @@ db.run(`
   )
 `);
 db.run("CREATE INDEX IF NOT EXISTS jobs_status_created ON jobs (status, created_at)");
+// Added 2026-10-16 (JSON string[]). SQLite has no ADD COLUMN IF NOT EXISTS: check first.
+if (!db.query<{ name: string }, []>("PRAGMA table_info(jobs)").all().some((c) => c.name === "warnings"))
+  db.run("ALTER TABLE jobs ADD COLUMN warnings TEXT");
 
 // Google sign-in sessions. Only the SHA-256 of the cookie token is stored.
 db.run(`

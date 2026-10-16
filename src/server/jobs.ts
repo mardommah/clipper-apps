@@ -20,6 +20,7 @@ interface JobRow {
   progress: string;
   error: string | null;
   outputPath: string | null;
+  warnings: string | null; // JSON string[]
 }
 
 const q = {
@@ -27,7 +28,7 @@ const q = {
     "INSERT INTO jobs (id, req, push, status, progress, created_at) VALUES ($id, $req, $push, 'queued', 'Queued for processing', $createdAt)"
   ),
   get: db.query<JobRow, { id: string }>(
-    "SELECT id, status, progress, error, output_path AS outputPath FROM jobs WHERE id = $id"
+    "SELECT id, status, progress, error, output_path AS outputPath, warnings FROM jobs WHERE id = $id"
   ),
   next: db.query<{ id: string; req: string; push: string | null }, []>(
     "SELECT id, req, push FROM jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1"
@@ -37,7 +38,7 @@ const q = {
   ),
   queued: db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM jobs WHERE status = 'queued'"),
   save: db.query(
-    "UPDATE jobs SET status = $status, progress = $progress, error = $error, output_path = $outputPath WHERE id = $id"
+    "UPDATE jobs SET status = $status, progress = $progress, error = $error, output_path = $outputPath, warnings = $warnings WHERE id = $id"
   ),
   requeueInterrupted: db.query(
     "UPDATE jobs SET status = 'queued', progress = 'Queued for processing (server restarted)' WHERE status = 'processing'"
@@ -48,12 +49,13 @@ const q = {
 const watchers = new Map<string, Set<(job: JobView) => void>>();
 let active = 0;
 
-const toView = ({ id, status, progress, error, outputPath }: JobRow): JobView => ({
+const toView = ({ id, status, progress, error, outputPath, warnings }: JobRow): JobView => ({
   id,
   status,
   progress,
   ...(error && { error }),
   ...(outputPath && { outputPath }),
+  ...(warnings && { warnings: JSON.parse(warnings) }),
 });
 
 export const isFinal = (job: JobView) => job.status === "done" || job.status === "error";
@@ -95,6 +97,7 @@ function save(job: JobView) {
     progress: job.progress,
     error: job.error ?? null,
     outputPath: job.outputPath ?? null,
+    warnings: job.warnings ? JSON.stringify(job.warnings) : null,
   });
   watchers.get(job.id)?.forEach((fn) => fn({ ...job }));
 }
@@ -116,10 +119,18 @@ function pump() {
 async function runJob(job: JobView, req: ClipRequest, push: string | null) {
   const started = Date.now();
   try {
-    job.outputPath = await processClip(job.id, req, (msg) => {
-      job.progress = msg;
-      save(job);
-    });
+    job.outputPath = await processClip(
+      job.id,
+      req,
+      (msg) => {
+        job.progress = msg;
+        save(job);
+      },
+      (msg) => {
+        job.warnings = [...(job.warnings ?? []), msg];
+        save(job);
+      }
+    );
     job.status = "done";
     job.progress = "Clip ready for download";
     save(job);

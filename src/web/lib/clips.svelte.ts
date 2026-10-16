@@ -138,7 +138,7 @@ export const GONE = "Job no longer exists on the server";
 const backoff = (attempt: number) => Math.min(30_000, 2_000 * 2 ** attempt);
 
 function apply(entry: ClipEntry, job: JobView) {
-  Object.assign(entry, { status: job.status, progress: job.progress, error: job.error, outputPath: job.outputPath });
+  Object.assign(entry, { status: job.status, progress: job.progress, error: job.error, outputPath: job.outputPath, warnings: job.warnings });
   persist();
   if (isFinal(job)) finished(entry);
 }

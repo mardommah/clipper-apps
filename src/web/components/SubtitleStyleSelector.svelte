@@ -2,10 +2,12 @@
   import {
     SUBTITLE_STYLES,
     WORD_ANIMATIONS,
+    WORD_POSITIONS,
     customConfigToPreview,
     type CustomSubtitleConfig,
     type SubtitleStyle,
     type WordAnimation,
+    type WordPosition,
   } from "$shared/subtitle-styles";
   import type { ClipFormat } from "$shared/types";
   import CustomSubtitleEditor from "./CustomSubtitleEditor.svelte";
@@ -15,8 +17,9 @@
     style = $bindable(),
     customConfig = $bindable(),
     animation = $bindable(),
+    position = $bindable(),
     format,
-  }: { style: SubtitleStyle; customConfig: CustomSubtitleConfig; animation: WordAnimation; format: ClipFormat } = $props();
+  }: { style: SubtitleStyle; customConfig: CustomSubtitleConfig; animation: WordAnimation; position: WordPosition; format: ClipFormat } = $props();
 
   const keys = Object.keys(SUBTITLE_STYLES) as SubtitleStyle[];
   const isCustom = $derived(style === "custom");
@@ -68,6 +71,20 @@
       {/each}
     </div>
     {#if animation !== "none"}
+      <div class="mt-2 grid grid-cols-2 gap-2">
+        {#each Object.entries(WORD_POSITIONS) as [key, label] (key)}
+          <button
+            onclick={() => (position = key as WordPosition)}
+            aria-pressed={position === key}
+            class="pick px-2 py-2 text-xs"
+            class:pick-on={position === key}
+            class:text-ink={position === key}
+            class:text-ink-2={position !== key}
+          >
+            {label}
+          </button>
+        {/each}
+      </div>
       <p class="mt-2 text-xs text-ink-3">Only the spoken word is on screen, one word at a time. Captions carry no word timing, so each line is split across its words by length.</p>
     {/if}
   </div>

@@ -1,4 +1,4 @@
-import type { CustomSubtitleConfig, SubtitleStyle, WordAnimation } from "./subtitle-styles";
+import type { CustomSubtitleConfig, SubtitleStyle, WordAnimation, WordPosition } from "./subtitle-styles";
 
 export type ClipFormat = "landscape" | "shorts";
 
@@ -23,6 +23,8 @@ export interface ClipRequest {
   customSubtitleConfig?: CustomSubtitleConfig;
   /** Word-by-word reveal. Optional for older queued jobs. */
   wordAnimation?: WordAnimation;
+  /** Where word-by-word captions sit. Optional for older queued jobs (= center). */
+  wordPosition?: WordPosition;
 }
 
 export type JobStatus = "queued" | "processing" | "done" | "error";
@@ -34,6 +36,8 @@ export interface JobView {
   error?: string;
   /** Filename under /clips/ once status is "done". */
   outputPath?: string;
+  /** Things that did not go as asked but did not fail the clip (e.g. follow faces fell back). */
+  warnings?: string[];
 }
 
 export interface Chapter {

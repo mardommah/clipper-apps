@@ -25,25 +25,36 @@ export const config = {
   },
   subsTtlMs: 6 * 60 * 60 * 1000,
   // AI moment analysis via OpenAI-compatible chat APIs, tried in order (primary → fallback).
-  // A provider without credentials is skipped; AI is off when none are configured.
+  // A provider that is not configured is skipped; AI is off when none are.
   ai: {
     maxConcurrent: 2,
     cacheTtlMs: Number(env.AI_CACHE_DAYS ?? 30) * 24 * 60 * 60 * 1000,
     providers: [
       {
+        // Self-hosted Hermes (OpenAI-compatible chat endpoint, e.g. on the same VPS). Tried first when
+        // set; a local server may need no key, so it is enabled by its URL, not by the key.
+        name: "hermes",
+        baseUrl: (env.HERMES_BASE_URL ?? "").replace(/\/$/, ""),
+        model: env.HERMES_MODEL ?? "hermes-agent",
+        apiKey: env.HERMES_API_KEY ?? "", // secret — .env only
+        enabled: Boolean(env.HERMES_BASE_URL),
+      },
+      {
         name: "sumopod",
         baseUrl: (env.AI_BASE_URL ?? "https://ai.sumopod.com/v1").replace(/\/$/, ""),
         model: env.AI_MODEL ?? "MiniMax-M2.7-highspeed",
         apiKey: env.SUMOPOD_API_KEY ?? "", // secret — .env only
+        enabled: Boolean(env.SUMOPOD_API_KEY),
       },
       {
         // Workers AI: 10k neurons/day free.
         name: "cloudflare",
         baseUrl: `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID ?? ""}/ai/v1`,
         model: env.CF_AI_MODEL ?? "@cf/zai-org/glm-4.7-flash",
-        apiKey: env.CF_ACCOUNT_ID ? (env.CF_AI_TOKEN ?? "") : "", // secret — .env only
+        apiKey: env.CF_AI_TOKEN ?? "", // secret — .env only
+        enabled: Boolean(env.CF_ACCOUNT_ID && env.CF_AI_TOKEN),
       },
-    ].filter((p) => p.apiKey !== ""),
+    ].filter((p) => p.enabled),
   },
   // Trending on the home page via YouTube Data API v3 (optional; off when key unset).
   // YouTube retired its Trending page, so yt-dlp can't scrape it anymore.

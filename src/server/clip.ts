@@ -15,7 +15,8 @@ import { youtubeUrl } from "./video-info";
 export async function processClip(
   jobId: string,
   req: ClipRequest,
-  progress: (msg: string) => void
+  progress: (msg: string) => void,
+  warn: (msg: string) => void = () => {}
 ): Promise<string> {
   const workDir = join(config.workDir, jobId);
   const url = youtubeUrl(req.videoId);
@@ -29,7 +30,7 @@ export async function processClip(
 
     const hasSubs = req.subtitleLang !== "none" && (await writeSubtitles(workDir, url, req, progress));
 
-    const cropX = req.format === "shorts" ? await shortsCropX(workDir, req, progress) : null;
+    const cropX = req.format === "shorts" ? await shortsCropX(workDir, req, progress, warn) : null;
     progress("Processing video...");
     await run(ffmpegArgs(req, cropX, hasSubs), { timeoutMs: 300_000 + seconds * 4_000, cwd: workDir });
     await rename(join(workDir, "out.mp4"), join(config.clipsDir, outName));
@@ -92,19 +93,33 @@ export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: bool
 }
 
 /** Crop x for the 9:16 window: face-following when asked and available, else the manual position. */
-async function shortsCropX(workDir: string, req: ClipRequest, progress: (msg: string) => void): Promise<string> {
+async function shortsCropX(
+  workDir: string,
+  req: ClipRequest,
+  progress: (msg: string) => void,
+  warn: (msg: string) => void
+): Promise<string> {
   const fallback = req.cropX ?? 0.5;
-  if (req.autoFrame && (await autoFrameAvailable())) {
-    progress("Finding faces...");
-    try {
-      // Reuse the scan from "Preview framing" (same range = same file = same frame numbers).
-      const scan = cachedScan(req) ?? (await scanSegment(workDir, req));
-      return cropX(planCrop(scan, fallback));
-    } catch (err) {
-      console.warn(`[clip] auto-frame skipped: ${err instanceof Error ? err.message : err}`);
-    }
+  const manual = cropX([{ n: 0, center: fallback }]);
+  if (!req.autoFrame) return manual;
+  // Falling back is not fatal, but it must not be silent: the user asked for follow faces.
+  if (!(await autoFrameAvailable())) {
+    warn("Follow faces is not installed on the server (Python with OpenCV), so the manual crop position was used.");
+    return manual;
   }
-  return cropX([{ n: 0, center: fallback }]);
+  progress("Finding faces...");
+  try {
+    // Reuse the scan from "Preview framing" (same range = same file = same frame numbers).
+    const scan = cachedScan(req) ?? (await scanSegment(workDir, req));
+    const keys = planCrop(scan, fallback);
+    if (keys.every((k) => k.center === fallback)) warn("No steady face found in this range, so the manual crop position was used.");
+    return cropX(keys);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    console.warn(`[clip] auto-frame skipped: ${reason}`);
+    warn(`Face scan failed (${reason.slice(0, 160)}), so the manual crop position was used.`);
+    return manual;
+  }
 }
 
 // ~0.5x realtime measured on 2 fast cores; budget 2x realtime for the i3.
@@ -113,7 +128,8 @@ const scanSegment = (workDir: string, req: Segment) =>
 
 const FRAMING_TTL_MS = 3_600_000; // same as clips: long enough to preview, tweak, then render
 const framings = new Map<string, { result: FramingStatus; at: number }>();
-let framingQueue: Promise<unknown> = Promise.resolve();
+let framingRunning = false;
+let framingWaiting: { key: string; req: Segment } | null = null;
 const segmentKey = (r: Segment) => `${r.videoId}:${r.startTime}:${r.endTime}`;
 
 function cachedScan(req: Segment): FaceScan | null {
@@ -124,7 +140,9 @@ function cachedScan(req: Segment): FaceScan | null {
 /**
  * "Preview framing": download the range and scan faces so the editor can show the real crop path.
  * Idempotent like /ai-moments (the tunnel cuts requests at 100 s): first call starts, later calls
- * poll. One scan at a time: the i3 has 2 cores and may be encoding a clip too.
+ * poll. One scan at a time: the i3 has 2 cores and may be encoding a clip too. The editor starts
+ * this by itself when the range settles, so only the NEWEST waiting request is kept: dragging the
+ * range must not queue a download per step.
  */
 export function previewFraming(req: Segment): FramingStatus {
   const now = Date.now();
@@ -133,8 +151,19 @@ export function previewFraming(req: Segment): FramingStatus {
   const existing = framings.get(key);
   if (existing && existing.result.status !== "error") return existing.result;
 
+  if (framingWaiting) framings.delete(framingWaiting.key); // superseded; a poll for it starts it again
   framings.set(key, { result: { status: "pending" }, at: now });
-  framingQueue = framingQueue.then(async () => {
+  framingWaiting = { key, req };
+  void drainFraming();
+  return { status: "pending" };
+}
+
+async function drainFraming() {
+  if (framingRunning) return;
+  framingRunning = true;
+  while (framingWaiting) {
+    const { key, req } = framingWaiting;
+    framingWaiting = null;
     const workDir = join(config.workDir, `framing-${crypto.randomUUID()}`);
     let result: FramingStatus;
     try {
@@ -148,8 +177,8 @@ export function previewFraming(req: Segment): FramingStatus {
       await rm(workDir, { recursive: true, force: true });
     }
     framings.set(key, { result, at: Date.now() });
-  });
-  return { status: "pending" };
+  }
+  framingRunning = false;
 }
 
 const thumbnailJobs = new Map<string, Promise<string | null>>();
@@ -212,7 +241,7 @@ async function writeSubtitles(
     const srt = await Bun.file(join(workDir, srtName)).text();
     // A positive delay moves cues later: same as cutting the subtitles that much earlier.
     const shifted = shiftSrt(srt, req.startTime - (req.subtitleDelay ?? 0));
-    const ass = srtToAss(shifted, req.subtitleStyle, req.format === "shorts", req.customSubtitleConfig, req.wordAnimation);
+    const ass = srtToAss(shifted, req.subtitleStyle, req.format === "shorts", req.customSubtitleConfig, req.wordAnimation, req.wordPosition);
     await Bun.write(join(workDir, "subs.ass"), ass);
     return true;
   } catch (err) {

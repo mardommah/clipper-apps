@@ -50,6 +50,9 @@
       <!-- svelte-ignore a11y_media_has_caption -->
       <video controls playsinline preload="metadata" src="/clips/{clip.outputPath}" class="mx-auto max-h-[55dvh] w-full bg-black"></video>
     </div>
+    {#each clip.warnings ?? [] as warning (warning)}
+      <p class="card mt-3 border-warn bg-warn-soft p-3 text-xs text-warn">{warning}</p>
+    {/each}
     <div class="my-4 flex items-center justify-between gap-3 font-mono text-xs text-ink-2">
       <p class="min-w-0 truncate">{clip.filename}</p>
       <span>{clip.label}</span>
