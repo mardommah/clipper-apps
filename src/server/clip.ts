@@ -2,7 +2,8 @@ import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { srtToAss } from "$shared/subtitle-styles";
 import type { ClipRequest } from "$shared/types";
-import { autoFrameAvailable, cropX, planCrop, scanFaces } from "./autoframe";
+import { planCrop, type FaceScan, type FramingStatus } from "$shared/framing";
+import { autoFrameAvailable, cropX, scanFaces } from "./autoframe";
 import { config } from "./config";
 import { run } from "./run";
 import { youtubeUrl } from "./video-info";
@@ -24,23 +25,7 @@ export async function processClip(
   await mkdir(workDir, { recursive: true });
   try {
     progress("Downloading video segment...");
-    // Stream copy, no re-encode: the file starts at the keyframe before startTime and an MP4 edit
-    // list hides that pre-roll, so ffmpeg and OpenCV both decode from exactly startTime (measured:
-    // 10 s section = 601 frames in both). ffmpegArgs() then does the clip's only encode; cutting
-    // with --force-keyframes-at-cuts encoded every clip twice on the i3.
-    // H.264 only: plain [ext=mp4] picks AV1, which the OpenCV wheel can't decode and the i3
-    // decodes slowly.
-    await run(
-      [
-        "yt-dlp",
-        "--download-sections", `*${req.startTime}-${req.endTime}`,
-        "-f", "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[ext=m4a]/best[height<=1080][vcodec^=avc1]/best[height<=1080]/best",
-        "--merge-output-format", "mp4",
-        "-o", "raw.mp4",
-        url,
-      ],
-      { timeoutMs: 180_000 + seconds * 2_000, cwd: workDir }
-    );
+    await downloadSegment(workDir, req);
 
     const hasSubs = req.subtitleLang !== "none" && (await writeSubtitles(workDir, url, req, progress));
 
@@ -52,6 +37,29 @@ export async function processClip(
   } finally {
     await rm(workDir, { recursive: true, force: true });
   }
+}
+
+type Segment = Pick<ClipRequest, "videoId" | "startTime" | "endTime">;
+
+/** <workDir>/raw.mp4 = the requested range of the video, stream copied. */
+async function downloadSegment(workDir: string, req: Segment): Promise<void> {
+  // Stream copy, no re-encode: the file starts at the keyframe before startTime and an MP4 edit
+  // list hides that pre-roll, so ffmpeg and OpenCV both decode from exactly startTime (measured:
+  // 10 s section = 601 frames in both). ffmpegArgs() then does the clip's only encode; cutting
+  // with --force-keyframes-at-cuts encoded every clip twice on the i3.
+  // H.264 only: plain [ext=mp4] picks AV1, which the OpenCV wheel can't decode and the i3
+  // decodes slowly.
+  await run(
+    [
+      "yt-dlp",
+      "--download-sections", `*${req.startTime}-${req.endTime}`,
+      "-f", "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[ext=m4a]/best[height<=1080][vcodec^=avc1]/best[height<=1080]/best",
+      "--merge-output-format", "mp4",
+      "-o", "raw.mp4",
+      youtubeUrl(req.videoId),
+    ],
+    { timeoutMs: 180_000 + (req.endTime - req.startTime) * 2_000, cwd: workDir }
+  );
 }
 
 /**
@@ -89,14 +97,59 @@ async function shortsCropX(workDir: string, req: ClipRequest, progress: (msg: st
   if (req.autoFrame && (await autoFrameAvailable())) {
     progress("Finding faces...");
     try {
-      // ~0.5x realtime measured on 2 fast cores; budget 2x realtime for the i3.
-      const scan = await scanFaces(join(workDir, "raw.mp4"), 60_000 + (req.endTime - req.startTime) * 2000);
+      // Reuse the scan from "Preview framing" (same range = same file = same frame numbers).
+      const scan = cachedScan(req) ?? (await scanSegment(workDir, req));
       return cropX(planCrop(scan, fallback));
     } catch (err) {
       console.warn(`[clip] auto-frame skipped: ${err instanceof Error ? err.message : err}`);
     }
   }
   return cropX([{ n: 0, center: fallback }]);
+}
+
+// ~0.5x realtime measured on 2 fast cores; budget 2x realtime for the i3.
+const scanSegment = (workDir: string, req: Segment) =>
+  scanFaces(join(workDir, "raw.mp4"), 60_000 + (req.endTime - req.startTime) * 2000);
+
+const FRAMING_TTL_MS = 3_600_000; // same as clips: long enough to preview, tweak, then render
+const framings = new Map<string, { result: FramingStatus; at: number }>();
+let framingQueue: Promise<unknown> = Promise.resolve();
+const segmentKey = (r: Segment) => `${r.videoId}:${r.startTime}:${r.endTime}`;
+
+function cachedScan(req: Segment): FaceScan | null {
+  const hit = framings.get(segmentKey(req));
+  return hit?.result.status === "done" ? hit.result.scan : null;
+}
+
+/**
+ * "Preview framing": download the range and scan faces so the editor can show the real crop path.
+ * Idempotent like /ai-moments (the tunnel cuts requests at 100 s): first call starts, later calls
+ * poll. One scan at a time: the i3 has 2 cores and may be encoding a clip too.
+ */
+export function previewFraming(req: Segment): FramingStatus {
+  const now = Date.now();
+  for (const [k, v] of framings) if (v.result.status !== "pending" && now - v.at > FRAMING_TTL_MS) framings.delete(k);
+  const key = segmentKey(req);
+  const existing = framings.get(key);
+  if (existing && existing.result.status !== "error") return existing.result;
+
+  framings.set(key, { result: { status: "pending" }, at: now });
+  framingQueue = framingQueue.then(async () => {
+    const workDir = join(config.workDir, `framing-${crypto.randomUUID()}`);
+    let result: FramingStatus;
+    try {
+      await mkdir(workDir, { recursive: true });
+      await downloadSegment(workDir, req);
+      result = { status: "done", scan: await scanSegment(workDir, req) };
+    } catch (err) {
+      console.warn(`[clip] framing preview failed: ${err instanceof Error ? err.message : err}`);
+      result = { status: "error", error: "Could not scan this range for faces. Try again, or clip it and check the result." };
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
+    framings.set(key, { result, at: Date.now() });
+  });
+  return { status: "pending" };
 }
 
 const thumbnailJobs = new Map<string, Promise<string | null>>();

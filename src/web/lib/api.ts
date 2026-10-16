@@ -1,3 +1,4 @@
+import type { FramingStatus } from "$shared/framing";
 import type { CustomSubtitleConfig } from "$shared/subtitle-styles";
 import type { ViralMoment } from "$shared/transcript-analyzer";
 import type { ClipMetadata, ClipRequest, JobView, TrendingCategory, TrendingVideo, UploadStatus, VideoInfo, YoutubePrivacy } from "$shared/types";
@@ -33,6 +34,13 @@ export const api = {
 
   aiMoments: (body: { videoId: string; lang: string; preferShort: boolean; fresh?: boolean }) =>
     request<AiStatus>("/api/ai-moments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+
+  framing: (body: { videoId: string; startTime: number; endTime: number }) =>
+    request<FramingStatus>("/api/framing", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

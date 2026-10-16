@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { cropX, planCrop, type FaceScan } from "./autoframe";
+import { centerAt, planCrop, type FaceScan } from "$shared/framing";
+import { cropX } from "./autoframe";
 
-const scan = (cuts: number[], samples: FaceScan["samples"]): FaceScan => ({ width: 1920, height: 1080, frames: 300, cuts, samples });
+const scan = (cuts: number[], samples: FaceScan["samples"]): FaceScan => ({ width: 1920, height: 1080, frames: 300, fps: 25, cuts, samples });
 
 test("planCrop holds the median face position per shot and reframes on cuts", () => {
   const shots = planCrop(
@@ -91,4 +92,13 @@ test("cropX builds a flat per-frame expression clamped to the frame", () => {
   expect(cropX([{ n: 0, center: 0.3 }, { n: 100, center: 0.3 }, { n: 100, center: 0.7 }, { n: 250, center: 0.5 }])).toBe(
     "clip(iw*(0.3+0.4*gte(n,100)+-0.2*(clip(n,100,250)-100)/150)-ow/2,0,iw-ow)"
   );
+});
+
+test("centerAt matches the cropX path: hold, jump at a cut, linear pan", () => {
+  const keys = [{ n: 0, center: 0.3 }, { n: 100, center: 0.3 }, { n: 100, center: 0.7 }, { n: 250, center: 0.5 }];
+  expect(centerAt(keys, 50)).toBe(0.3);
+  expect(centerAt(keys, 99)).toBe(0.3);
+  expect(centerAt(keys, 100)).toBe(0.7);
+  expect(centerAt(keys, 175)).toBeCloseTo(0.6);
+  expect(centerAt(keys, 999)).toBe(0.5);
 });

@@ -304,7 +304,7 @@
             <div class="grid gap-5 md:grid-cols-[minmax(0,1fr)_280px] md:items-start lg:grid-cols-[minmax(0,1fr)_340px]">
               <div class="min-w-0 space-y-5">
                 {#if info?.title}<h2 class="truncate text-[15px] font-medium text-ink">{info.title}</h2>{/if}
-                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} {wordAnimation} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
+                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} {wordAnimation} following={autoFrameEnabled && autoFrame} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
                 {#if duration > 0}
                   <section class="border-b border-line pb-5">
                     <div class="mb-3 flex items-center justify-between gap-3"><h3 class="panel-label">Clip range</h3><span class="font-mono text-xs text-ink-2">{rangeLabel}</span></div>

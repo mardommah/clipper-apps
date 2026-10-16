@@ -54,6 +54,11 @@ export const clipRequest = z
   .refine((r) => r.endTime - r.startTime <= 600, "Clip duration cannot exceed 10 minutes");
 
 export const videoQuery = z.object({ videoId });
+// Same range rules as a clip: this downloads and scans the range.
+export const framingRequest = z
+  .object({ videoId, startTime: z.number().min(0), endTime: z.number().positive() })
+  .refine((r) => r.endTime > r.startTime, "End time must be greater than start time")
+  .refine((r) => r.endTime - r.startTime <= 600, "Clip duration cannot exceed 10 minutes");
 export const subtitleStyleBody = z.object({ config: customSubtitleConfig });
 export const srtQuery = z.object({ videoId, lang: lang.default("en") });
 export const jobQuery = z.object({ id: z.uuid() });

@@ -3,7 +3,7 @@
 
 Usage: face_detect.py <yunet.onnx> <video> [samples_per_second]
 Prints JSON to stdout:
-  {"width": W, "height": H, "frames": N, "cuts": [frame, ...],
+  {"width": W, "height": H, "frames": N, "fps": F, "cuts": [frame, ...],
    "samples": [{"n": frame, "faces": [[center_x, width, score], ...]}, ...]}
 center_x and width are fractions of the frame width. Frame numbers match ffmpeg's `n`.
 Picking the crop happens in TypeScript (planCrop), where it is unit tested.
@@ -60,7 +60,7 @@ def main() -> None:
             samples.append({"n": n, "faces": faces})
         n += 1
 
-    json.dump({"width": width, "height": height, "frames": n, "cuts": cuts, "samples": samples}, sys.stdout)
+    json.dump({"width": width, "height": height, "frames": n, "fps": fps, "cuts": cuts, "samples": samples}, sys.stdout)
     print(f"face_detect: {n} frames, {len(samples)} samples, {len(cuts)} cuts, {time.monotonic() - started:.1f}s", file=sys.stderr)
 
 

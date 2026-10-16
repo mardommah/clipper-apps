@@ -94,7 +94,7 @@
         <input type="range" min={0} max={1} step={0.01} bind:value={cropX} class="h-8 w-full accent-accent" />
       </label>
       {#if following}
-        <p class="text-xs text-ink-3">Faces are found while the clip renders, with one position per camera shot. The preview shows the fallback position.</p>
+        <p class="text-xs text-ink-3">Faces are found while the clip renders: the crop follows the main person as they move and reframes on camera cuts. The preview cannot see faces (YouTube player), so it shows this fallback position. Check the finished clip.</p>
       {/if}
     </div>
   {/if}

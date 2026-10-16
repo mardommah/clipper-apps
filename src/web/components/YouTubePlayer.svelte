@@ -1,5 +1,6 @@
 <script lang="ts">
   import { SUBTITLE_STYLES, customConfigToPreview, endAtNextStart, subtitlePreviewLayout, type CustomSubtitleConfig, type SubtitleStyle, type WordAnimation } from "$shared/subtitle-styles";
+  import { centerAt, planCrop, type FaceScan } from "$shared/framing";
   import { parseSrt, type TranscriptLine } from "$shared/transcript-analyzer";
   import type { ClipFormat } from "$shared/types";
   import { formatTime } from "$shared/youtube";
@@ -22,11 +23,13 @@
     /** Seconds; positive shows subtitles later. */
     subtitleDelay: number;
     wordAnimation: WordAnimation;
+    /** Shorts + Follow faces: the crop is decided while rendering, the preview only has the fallback. */
+    following?: boolean;
     onready?: (duration: number) => void;
     ontimeupdate?: (time: number) => void;
   }
 
-  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, wordAnimation, onready, ontimeupdate }: Props = $props();
+  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, wordAnimation, following = false, onready, ontimeupdate }: Props = $props();
 
   let playerError = $state("");
   let playing = $state(false);
@@ -39,11 +42,38 @@
     if (ready) player?.setPlaybackRate?.(speed);
   });
   const preview = $derived(subtitleStyle === "custom" ? customConfigToPreview(customConfig) : SUBTITLE_STYLES[subtitleStyle].preview);
+  // "Preview framing": the server scans this exact range; planCrop() then runs here, same as the render.
+  let framing = $state<{ key: string; status: "pending" | "done" | "error"; scan?: FaceScan; error?: string } | null>(null);
+  const rangeKey = $derived(`${videoId}:${startTime}:${endTime}`);
+  const plan = $derived(following && framing?.key === rangeKey && framing.scan ? { keys: planCrop(framing.scan, cropX), fps: framing.scan.fps } : null);
+  const center = $derived(
+    plan && currentTime >= startTime && currentTime <= endTime ? centerAt(plan.keys, (currentTime - startTime) * plan.fps) : cropX
+  );
+
+  async function previewFraming() {
+    const key = rangeKey;
+    const body = { videoId, startTime, endTime };
+    framing = { key, status: "pending" };
+    try {
+      for (;;) {
+        const result = await api.framing(body);
+        if (framing?.key !== key) return; // range changed meanwhile; a new preview owns the state
+        if (result.status !== "pending") {
+          framing = result.status === "done" ? { key, status: "done", scan: result.scan } : { key, status: "error", error: result.error };
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    } catch (err) {
+      if (framing?.key === key) framing = { key, status: "error", error: err instanceof Error ? err.message : "Server unreachable" };
+    }
+  }
+
   // The 16:9 player is 316.05% of the 9:16 window wide; slide it so the window matches the server crop.
   const SHORTS_SCALE = 3.1605;
   const playerLeft = $derived.by(() => {
     const half = 0.5 / SHORTS_SCALE;
-    return `${(0.5 - Math.min(1 - half, Math.max(half, cropX)) * SHORTS_SCALE) * 100}%`;
+    return `${(0.5 - Math.min(1 - half, Math.max(half, center)) * SHORTS_SCALE) * 100}%`;
   });
   const layout = $derived(subtitlePreviewLayout(subtitleStyle, format === "shorts", customConfig));
 
@@ -161,7 +191,10 @@
   class="relative mx-auto w-full overflow-hidden rounded-[10px] bg-black {format === 'shorts' ? 'aspect-[9/16] max-w-[360px]' : 'aspect-video'}"
   style:container-type="size"
 >
-  <div bind:this={container} class={format === "shorts" ? "absolute inset-y-0 w-[316.05%]" : "absolute inset-0"} style:left={format === "shorts" ? playerLeft : undefined}></div>
+  <div bind:this={container} class={format === "shorts" ? "absolute inset-y-0 w-[316.05%]" : "absolute inset-0"} style:left={format === "shorts" ? playerLeft : undefined} style:transition={plan ? "left 100ms linear" : undefined}></div>
+  {#if format === "shorts" && following}
+    <span class="pointer-events-none absolute top-2 right-2 z-10 max-w-[45%] rounded bg-black/70 px-2 py-1 text-right text-[10px] text-white">{plan ? "Framing preview" : "Faces followed in the final clip"}</span>
+  {/if}
   {#if subtitleLang !== "none"}
     <SubtitlePreview
       {preview}
@@ -192,6 +225,21 @@
       class="min-w-0 flex-1 accent-accent"
     />
     <span class="shrink-0 font-mono text-[11px] text-ink-2">{formatTime(currentTime)}</span>
+  </div>
+{/if}
+{#if format === "shorts" && following}
+  {@const current = framing?.key === rangeKey ? framing : null}
+  <div class="mx-auto mt-3 max-w-[360px]">
+    <button onclick={previewFraming} disabled={current?.status === "pending" || Boolean(plan)} class="btn btn-quiet w-full">
+      {current?.status === "pending" ? "Finding faces..." : plan ? "Framing preview on" : "Preview framing"}
+    </button>
+    <p class="mt-2 text-xs {current?.status === 'error' ? 'text-warn' : 'text-ink-3'}" aria-live="polite">
+      {#if current?.status === "pending"}Downloading this range and finding faces. Takes about as long as the clip itself; the clip reuses the result.
+      {:else if current?.status === "error"}{current.error}
+      {:else if plan}Play the range: the preview moves like the final crop.
+      {:else if framing}Range changed. Preview framing again.
+      {:else}See where the crop goes before you clip. Downloads this range on the server.{/if}
+    </p>
   </div>
 {/if}
 {#if playerError}

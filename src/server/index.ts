@@ -16,6 +16,7 @@ import {
   clipJobBody,
   clipRequest,
   customSubtitleConfig,
+  framingRequest,
   jobQuery,
   srtQuery,
   subtitleStyleBody,
@@ -25,7 +26,7 @@ import {
   youtubeUpload,
 } from "./schema";
 import { getVideoInfo, readCachedSrt } from "./video-info";
-import { clipThumbnail } from "./clip";
+import { clipThumbnail, previewFraming } from "./clip";
 import { autoFrameAvailable } from "./autoframe";
 import { accountKey, assertAuthConfig, authApi, requireAuth } from "./auth";
 import { db } from "./db";
@@ -126,6 +127,11 @@ const api = new Hono()
     if (!aiEnabled) return c.json({ error: "AI not configured" }, 503);
     const { videoId, lang, preferShort, fresh } = c.req.valid("json");
     return c.json(await aiMoments(videoId, lang, preferShort, fresh));
+  })
+  // Idempotent like /ai-moments: "Preview framing" downloads + face-scans the range in the background.
+  .post("/framing", zValidator("json", framingRequest, onInvalid), async (c) => {
+    if (!(await autoFrameAvailable())) return c.json({ error: "Follow faces is not installed on this server" }, 503);
+    return c.json(previewFraming(c.req.valid("json")));
   })
   // Saved custom subtitle style, per account (follows the user across devices).
   .get("/subtitle-style", (c) => {
