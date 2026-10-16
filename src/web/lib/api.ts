@@ -12,7 +12,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   // Session expired or revoked: reload lands on the sign-in screen.
   if (res.status === 401) location.reload();
-  const body = await res.json();
+  // Not always JSON: an older server build answers unknown routes with Hono's plain "404 Not Found",
+  // a restart or the tunnel answers with an HTML error page.
+  const text = await res.text();
+  let body: { error?: string };
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new Error(
+      res.status === 404
+        ? "The server does not have this feature yet (404). Restart or redeploy it with the latest build."
+        : `Server unreachable or restarting (${res.status}). Try again in a moment.`
+    );
+  }
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
   return body as T;
 }
