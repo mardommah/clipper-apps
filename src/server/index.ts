@@ -6,6 +6,7 @@ import { streamSSE } from "hono/streaming";
 import { zValidator } from "@hono/zod-validator";
 import type { z } from "zod";
 import type { JobView } from "$shared/types";
+import { BUILD_ID } from "$shared/build";
 import { config } from "./config";
 import { enqueue, finishedClip, getJob, initJobs, isFinal, watchJob } from "./jobs";
 import { pushPublicKey } from "./push";
@@ -112,7 +113,7 @@ const api = new Hono()
     });
   })
   .get("/features", async (c) =>
-    c.json({ ai: aiEnabled, trending: trendingEnabled, autoFrame: await autoFrameAvailable(), youtubeUpload: youtubeUploadEnabled })
+    c.json({ ai: aiEnabled, trending: trendingEnabled, autoFrame: await autoFrameAvailable(), youtubeUpload: youtubeUploadEnabled, build: BUILD_ID })
   )
   .get("/trending", zValidator("query", trendingQuery, onInvalid), async (c) => {
     if (!trendingEnabled) return c.json({ error: "Trending not configured" }, 503);

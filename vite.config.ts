@@ -12,5 +12,7 @@ export default defineConfig({
     alias: { $shared: fileURLToPath(new URL("./src/shared", import.meta.url)) },
   },
   build: { outDir: "../../dist/web", emptyOutDir: true },
+  // Matches the server binary's ID (scripts/compile.sh); "dev" under `make dev`.
+  define: { __BUILD_ID__: JSON.stringify(process.env.BUILD_ID ?? "dev") },
   server: { proxy: { "/api": api, "/clips": api } },
 });

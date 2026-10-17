@@ -39,7 +39,7 @@ export const api = {
     ),
 
   features: () =>
-    request<{ ai: boolean; trending: boolean; autoFrame: boolean; youtubeUpload: boolean }>("/api/features"),
+    request<{ ai: boolean; trending: boolean; autoFrame: boolean; youtubeUpload: boolean; build?: string }>("/api/features"),
 
   trending: (category: TrendingCategory) =>
     request<{ videos: TrendingVideo[]; region: string; fetchedAt: number }>(`/api/trending?category=${category}`),

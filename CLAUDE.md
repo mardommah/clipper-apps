@@ -144,12 +144,16 @@ make install-autoframe  # install-deps + .venv-face with opencv-python-headless,
 make dev          # API (bun --watch :3000) + Vite (proxies /api, /clips)
 make check        # svelte-check + tsc (TS pinned ~6: svelte-check lacks TS 7 support)
 make test         # bun test
-make compile      # dist/web + dist/clipper single binary (--target=bun-linux-x64-baseline: i3-2120 has no AVX2)
+make compile      # scripts/compile.sh: dist/web + dist/clipper single binary (--target=bun-linux-x64-baseline: i3-2120 has no AVX2), same BUILD_ID in both
 make check-env    # production .env sanity (sign-in keys, https PUBLIC_URL, no AUTH=off, TUNNEL_TOKEN only in .env.tunnel), never prints values; ENV_FILE= to test other files
 make vapid-keys   # Web Push keys → .env
 make service-install  # systemd: clipper + clipper-tunnel (edit User/paths in deploy/*.service first)
 make tunnel       # foreground tunnel using TUNNEL_TOKEN from .env.tunnel
 ```
+
+## Build ID (2026-10-17)
+- `scripts/compile.sh` sets one `BUILD_ID` (git sha + timestamp) for the page (Vite `define`) and the binary (`bun --define __BUILD_ID__`); read via `src/shared/build.ts` ("dev" otherwise). `/api/features.build`; `App.svelte` shows a warning when they differ (a server without `build` counts as older).
+- Why: routes are baked into `dist/clipper`, the page is read from `dist/web` on disk. A binary that failed to build or wasn't restarted served the new page with old routes: `/api/framing` 404 and `wordAnimation` silently stripped by the old zod schema (clip had plain subtitles) looked like "feature doesn't work" for a whole day.
 
 ## Perf notes (target PC)
 - i3-2120: libx264 `veryfast` default (`FFMPEG_PRESET`). One job at a time.

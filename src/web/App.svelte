@@ -16,6 +16,7 @@
   import Trending from "./components/Trending.svelte";
   import ViralMoments from "./components/ViralMoments.svelte";
   import YouTubePlayer from "./components/YouTubePlayer.svelte";
+  import { BUILD_ID } from "$shared/build";
   import { api } from "./lib/api";
   import { clips } from "./lib/clips.svelte";
 
@@ -76,6 +77,8 @@
   });
 
   let aiEnabled = $state(false);
+  /** Set when the server binary is from another build than this page (see shared/build.ts). */
+  let serverBuild = $state("");
   let trendingEnabled = $state(false);
   let autoFrameEnabled = $state(false);
   let youtubeEnabled = $state(false);
@@ -92,6 +95,8 @@
       trendingEnabled = f.trending;
       autoFrameEnabled = f.autoFrame;
       youtubeEnabled = f.youtubeUpload;
+      // Older servers don't report a build at all: that is a mismatch too.
+      if (BUILD_ID !== "dev" && f.build !== "dev" && f.build !== BUILD_ID) serverBuild = f.build ?? "older build";
     },
     () => {}
   );
@@ -221,6 +226,15 @@
     }`;
 </script>
 
+{#snippet buildWarning()}
+  {#if serverBuild}
+    <p role="alert" class="card mb-4 border-warn bg-warn-soft p-3 text-xs text-warn">
+      The server is running a different build than this page (server <span class="font-mono">{serverBuild}</span>, page <span class="font-mono">{BUILD_ID}</span>), so new features fail. Reload the page; if this stays, restart the clipper service on the server after <span class="font-mono">make compile</span>.
+    </p>
+  {/if}
+{/snippet}
+
+
 <div class="min-h-dvh lg:flex">
   <!-- Sticky at viewport height so the account block stays on screen on long pages. Scroll only when open: the collapsed avatar menu pops out sideways and overflow would clip it. -->
   <aside id="desktop-sidebar" class="hidden shrink-0 flex-col border-r border-line bg-surface py-5 lg:sticky lg:top-0 lg:flex lg:h-dvh {sidebarOpen ? 'w-[224px] overflow-y-auto px-3' : 'w-16 px-2'}">
@@ -287,6 +301,7 @@
       </header>
 
       <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-3 sm:py-5" class:pb-24={Boolean(videoId && duration > 0)}>
+        {@render buildWarning()}
         {#if !videoId}
           <div class="timeline-motif mb-3" aria-hidden="true"></div>
           <section class="max-w-xl py-1 sm:py-10">
@@ -340,6 +355,7 @@
       {/if}
     {:else}
       <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+        {@render buildWarning()}
         {#if view === "detail" && activeClip}
           <ClipDetail clip={activeClip} {youtubeEnabled} {aiEnabled} onback={() => navigate("clips")} onqueue={() => navigate("editor")} />
         {:else if view === "queue"}
