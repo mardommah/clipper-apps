@@ -81,12 +81,23 @@ export const api = {
   disconnectYoutube: () => request<{ connected: boolean }>("/api/youtube/disconnect", { method: "POST" }),
 
   /** AI title/description/tags for a finished clip. */
-  clipMetadata: (jobId: string) =>
-    request<ClipMetadata>("/api/clip-metadata", {
+  /** Cached per clip on the server; `fresh` asks the AI again (costs tokens). */
+  clipMetadata: (jobId: string, fresh = false) =>
+    request<ClipMetadata & { cached: boolean }>("/api/clip-metadata", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jobId }),
+      body: JSON.stringify({ jobId, fresh }),
     }),
+
+  thumbnailText: (jobId: string, fresh = false) =>
+    request<{ texts: string[]; cached: boolean }>("/api/thumbnail-text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jobId, fresh }),
+    }),
+
+  clipFrames: (jobId: string) =>
+    request<{ frames: { t: number; url: string }[] }>(`/api/clip-frames?jobId=${encodeURIComponent(jobId)}`),
 
   uploadToYoutube: (body: { jobId: string; title: string; description: string; tags: string[]; privacy: YoutubePrivacy }) =>
     request<UploadStatus>("/api/youtube/upload", {

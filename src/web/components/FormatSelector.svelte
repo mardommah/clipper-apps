@@ -20,6 +20,8 @@
     speed: number;
     /** Seconds; positive shows subtitles later. */
     subtitleDelay: number;
+    /** Editor step: format/framing/speed, or subtitles. */
+    part: "format" | "subtitles";
   }
 
   let {
@@ -35,6 +37,7 @@
     autoFrameEnabled,
     speed = $bindable(),
     subtitleDelay = $bindable(),
+    part,
   }: Props = $props();
 
   const DELAY_LIMIT = 5;
@@ -46,11 +49,12 @@
 
   const FORMATS = [
     { value: "landscape", label: "Landscape", detail: "1920x1080", shape: "w-7 h-4" },
-    { value: "shorts", label: "Shorts", detail: "1080x1920", shape: "w-4 h-7" },
+    { value: "shorts", label: "Shorts", detail: "720x1280", shape: "w-4 h-7" },
   ] as const;
 </script>
 
 <div class="space-y-4">
+  {#if part === "format"}
   <div class="grid grid-cols-2 gap-3">
     {#each FORMATS as f (f.value)}
       {@const selected = format === f.value}
@@ -96,7 +100,7 @@
         <input type="range" min={0} max={1} step={0.01} bind:value={cropX} class="h-8 w-full accent-accent" />
       </label>
       {#if following}
-        <p class="text-xs text-ink-3">Faces are found while the clip renders: the crop follows the main person as they move and reframes on camera cuts. The preview cannot see faces (YouTube player), so it shows this fallback position. Check the finished clip.</p>
+        <p class="text-xs text-ink-3">The crop follows the main person as they move and reframes on camera cuts. The server scans the range first; the preview follows faces once that is done.</p>
       {/if}
     </div>
   {/if}
@@ -122,6 +126,7 @@
     {/if}
   </div>
 
+  {:else}
   <label class="block">
     <span class="mb-2 block text-xs text-ink-3">Subtitles</span>
     <select bind:value={subtitleLang} class="field py-2.5 text-sm">
@@ -157,5 +162,6 @@
       </p>
     </div>
     <SubtitleStyleSelector bind:style={subtitleStyle} bind:customConfig bind:animation={wordAnimation} bind:position={wordPosition} {format} />
+  {/if}
   {/if}
 </div>

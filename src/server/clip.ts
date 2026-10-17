@@ -32,7 +32,9 @@ export async function processClip(
 
     const cropX = req.format === "shorts" ? await shortsCropX(workDir, req, progress, warn) : null;
     progress("Processing video...");
+    await mkdir(join(workDir, "frames"));
     await run(ffmpegArgs(req, cropX, hasSubs), { timeoutMs: 300_000 + seconds * 4_000, cwd: workDir });
+    await rename(join(workDir, "frames"), join(config.clipsDir, `${jobId}-frames`));
     await rename(join(workDir, "out.mp4"), join(config.clipsDir, outName));
     return outName;
   } finally {
@@ -63,33 +65,55 @@ async function downloadSegment(workDir: string, req: Segment): Promise<void> {
   );
 }
 
+/** At most this many thumbnail frames per clip (one per second for clips up to 2 minutes). */
+const MAX_FRAMES = 120;
+/** Seconds of source between saved thumbnail frames. */
+export const frameEvery = (req: Segment) => Math.max(1, Math.ceil((req.endTime - req.startTime) / MAX_FRAMES));
+
 /**
- * ffmpeg argv for raw.mp4 -> out.mp4. Always runs, even with no filters: raw.mp4 is a stream copy
- * whose pre-roll is hidden only by an edit list, which not every player or upload pipeline honours.
- * Order matters: crop (its `n` matches the face scan) and subtitles (source timing) run before
- * setpts changes the clock, so neither needs rescaling for speed.
+ * ffmpeg argv for raw.mp4 -> out.mp4 + frames/NNN.jpg. Always runs, even with no filters: raw.mp4
+ * is a stream copy whose pre-roll is hidden only by an edit list, which not every player or upload
+ * pipeline honours. Order matters: crop (its `n` matches the face scan) and subtitles (source
+ * timing) run before setpts changes the clock, so neither needs rescaling for speed.
+ * The picture is split after crop/scale: one branch gets subtitles and becomes the clip, the other
+ * stays clean and is sampled into JPGs for the thumbnail maker (no second encode of the clip).
  */
 export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: boolean): string[] {
   const speed = req.speed ?? 1;
-  const video: string[] = [];
+  const frame: string[] = [];
   // 720x1280, not 1080x1920: a 9:16 crop of 1080p is only 608 px wide, so 1080 wide added ~2.25x
   // the pixels to encode and no detail. ASS PlayRes is virtual, libass scales it to the frame.
-  if (cropX !== null) video.push(`crop=ih*9/16:ih:'${cropX}':0`, "scale=720:1280");
+  if (cropX !== null) frame.push(`crop=ih*9/16:ih:'${cropX}':0`, "scale=720:1280");
+  const clip: string[] = [];
   // Relative path (cwd = workDir) avoids ffmpeg filter-graph escaping of absolute paths.
-  if (hasSubs) video.push("ass=subs.ass");
-  if (speed !== 1) video.push(`setpts=PTS/${speed}`);
+  if (hasSubs) clip.push("ass=subs.ass");
+  if (speed !== 1) clip.push(`setpts=PTS/${speed}`);
+  // Thumbnails: YouTube's 1280x720 for landscape; Shorts frames are already 720x1280.
+  const thumb = [`fps=1/${frameEvery(req)}`, ...(cropX === null ? ["scale=1280:-2"] : [])];
+  const graph = `[0:v]${[...frame, "split=2"].join(",")}[clip][thumb];[clip]${clip.join(",") || "null"}[v];[thumb]${thumb.join(",")}[t]`;
 
   return [
     "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
     "-i", "raw.mp4",
-    ...(video.length > 0 ? ["-vf", video.join(",")] : []),
+    "-filter_complex", graph,
+    "-map", "[v]", "-map", "0:a?",
     // 2x on a 60 fps source would be 120 fps, which phones and social apps reject.
     ...(speed !== 1 ? ["-af", `atempo=${speed}`, "-fpsmax", "60"] : []),
     "-c:v", "libx264", "-preset", config.ffmpegPreset, "-crf", "23",
     "-c:a", "aac", "-b:a", "128k",
     "-movflags", "+faststart",
     "out.mp4",
+    "-map", "[t]", "-q:v", "3", "frames/%03d.jpg",
   ];
+}
+
+/** Saved thumbnail frames of a finished clip, with their time (seconds into the clip's source). */
+export async function clipFrames(jobId: string, req: Segment): Promise<{ frames: { t: number; url: string }[] }> {
+  const dir = `${jobId}-frames`;
+  // Clips made before frames were saved have no folder: an empty list, the UI says so.
+  const names = (await readdir(join(config.clipsDir, dir)).catch(() => [] as string[])).filter((n) => /^\d{3}\.jpg$/.test(n)).sort();
+  const every = frameEvery(req);
+  return { frames: names.map((name, i) => ({ t: i * every, url: `/clips/${dir}/${name}` })) };
 }
 
 /** Crop x for the 9:16 window: face-following when asked and available, else the manual position. */

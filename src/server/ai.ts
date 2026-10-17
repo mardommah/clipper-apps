@@ -39,6 +39,9 @@ const q = {
      VALUES ($videoId, $lang, $mode, $provider, $model, $moments, $createdAt)`
   ),
   prune: db.query("DELETE FROM ai_moments WHERE created_at < $since"),
+  clipGet: db.query<{ reply: string }, { jobId: string; kind: string }>("SELECT reply FROM clip_ai WHERE job_id = $jobId AND kind = $kind"),
+  clipPut: db.query("INSERT OR REPLACE INTO clip_ai (job_id, kind, reply, created_at) VALUES ($jobId, $kind, $reply, $createdAt)"),
+  clipPrune: db.query("DELETE FROM clip_ai WHERE created_at < $since"),
 };
 
 const pending = new Set<string>();
@@ -87,6 +90,16 @@ export async function aiMoments(
 
 export function pruneAiCache() {
   q.prune.run({ since: Date.now() - config.ai.cacheTtlMs });
+  q.clipPrune.run({ since: Date.now() - config.clipTtlMs * 2 });
+}
+
+/** First AI reply for a clip is stored and reused; `fresh` ("Suggest again") asks the AI again. */
+async function cachedForClip<T>(jobId: string, kind: string, fresh: boolean, compute: () => Promise<T>): Promise<T & { cached: boolean }> {
+  const row = fresh ? null : q.clipGet.get({ jobId, kind });
+  if (row) return { ...(JSON.parse(row.reply) as T), cached: true };
+  const result = await compute();
+  q.clipPut.run({ jobId, kind, reply: JSON.stringify(result), createdAt: Date.now() });
+  return { ...result, cached: false };
 }
 
 // Pure disfluencies only. Words like "kan", "ya", "apa", "gitu" often carry meaning — keep them.
@@ -286,15 +299,10 @@ const metadataReply = z.object({
   tags: z.array(z.string()).default([]),
 });
 
-let metadataRunning = 0;
+let clipAiRunning = 0;
 
-/**
- * Title, description and tags for posting a finished clip, from the transcript of just
- * that range plus the source video title. Synchronous (a clip transcript is small), with a
- * per-provider timeout so two providers still answer inside the tunnel's 100 s limit.
- */
-export async function clipMetadata(req: ClipRequest): Promise<ClipMetadata> {
-  if (metadataRunning >= config.ai.maxConcurrent) throw new Error("AI is busy, try again in a minute");
+/** Transcript of just the clip range plus the source title: the input of every per-clip AI task. */
+async function clipContext(req: ClipRequest) {
   const srt =
     (req.subtitleLang !== "none" ? await readCachedSrt(req.videoId, req.subtitleLang) : null) ??
     (await readCachedSrt(req.videoId));
@@ -303,37 +311,80 @@ export async function clipMetadata(req: ClipRequest): Promise<ClipMetadata> {
   if (!transcript && !videoTitle) {
     throw new Error("No transcript or title cached for this video. Open the video in the editor again, then retry.");
   }
-
-  const system = [
-    "You write the title and description for posting a short clip cut from a longer video (YouTube, TikTok, Instagram).",
-    "Title: a hook under 90 characters that is true to the clip. No quotes around it.",
-    `Description: 2-4 short sentences about what happens in the clip, then one line of 3-5 relevant hashtags${
-      req.format === "shorts" ? " including #Shorts" : ""
-    }.`,
-    "Tags: 5-12 search keywords or short phrases.",
-    "Write everything in the transcript's language and script only (e.g. Indonesian in Latin letters), never switch to Chinese or any other script. Never use the characters < or >.",
-    'Reply with JSON only, no prose: {"title":"...","description":"...","tags":["..."]}',
-  ].join("\n");
-  const user = [videoTitle && `Source video title:\n${untrusted("video_title", videoTitle)}`, transcript && `Clip transcript:\n${untrusted("clip_transcript", transcript)}`]
+  const user = [
+    videoTitle && `Source video title:\n${untrusted("video_title", videoTitle)}`,
+    transcript && `Clip transcript:\n${untrusted("clip_transcript", transcript)}`,
+  ]
     .filter(Boolean)
     .join("\n\n");
+  return { user, keepCjk: CJK.test(`${videoTitle ?? ""} ${transcript}`) };
+}
 
-  metadataRunning++;
+/**
+ * One per-clip AI task: synchronous (a clip transcript is small), with a per-provider timeout so
+ * two providers still answer inside the tunnel's 100 s limit.
+ */
+async function clipTask<T>(label: string, system: string, user: string, parse: (content: string) => T): Promise<T> {
+  if (clipAiRunning >= config.ai.maxConcurrent) throw new Error("AI is busy, try again in a minute");
+  clipAiRunning++;
   try {
-    const keepCjk = CJK.test(`${videoTitle ?? ""} ${transcript}`);
     const { result, provider, model } = await firstReply(
       [
         { role: "system", content: system },
         { role: "user", content: user },
       ],
-      (content) => toClipMetadata(parseJson(content, metadataReply), keepCjk),
+      parse,
       { timeoutMs: 45_000, maxTokens: 4000 }
     );
-    console.log(`[ai] ${provider}/${model}: clip metadata`);
+    console.log(`[ai] ${provider}/${model}: ${label}`);
     return result;
   } finally {
-    metadataRunning--;
+    clipAiRunning--;
   }
+}
+
+/** Title, description and tags for posting a finished clip. Cached per clip. */
+export function clipMetadata(jobId: string, req: ClipRequest, fresh = false): Promise<ClipMetadata & { cached: boolean }> {
+  return cachedForClip(jobId, "metadata", fresh, async () => {
+    const { user, keepCjk } = await clipContext(req);
+    const system = [
+      "You write the title and description for posting a short clip cut from a longer video (YouTube, TikTok, Instagram).",
+      "Title: a hook under 90 characters that is true to the clip. No quotes around it.",
+      `Description: 2-4 short sentences about what happens in the clip, then one line of 3-5 relevant hashtags${
+        req.format === "shorts" ? " including #Shorts" : ""
+      }.`,
+      "Tags: 5-12 search keywords or short phrases.",
+      "Write everything in the transcript's language and script only (e.g. Indonesian in Latin letters), never switch to Chinese or any other script. Never use the characters < or >.",
+      'Reply with JSON only, no prose: {"title":"...","description":"...","tags":["..."]}',
+    ].join("\n");
+    return clipTask("clip metadata", system, user, (content) => toClipMetadata(parseJson(content, metadataReply), keepCjk));
+  });
+}
+
+const thumbnailReply = z.object({ texts: z.array(z.string()).min(1) });
+
+/** Short overlay texts for the thumbnail (big letters, read in a second). Cached per clip. */
+export function thumbnailTexts(jobId: string, req: ClipRequest, fresh = false): Promise<{ texts: string[]; cached: boolean }> {
+  return cachedForClip(jobId, "thumbnail", fresh, async () => {
+    const { user, keepCjk } = await clipContext(req);
+    const system = [
+      "You write the big text printed on a video thumbnail for a short clip cut from a longer video.",
+      "Give 4 different options. Each: 2-5 words, at most 32 characters, a curiosity hook true to the clip, readable in one second. No hashtags, no emoji, no quotes.",
+      "Write in the transcript's language and script only (e.g. Indonesian in Latin letters), never switch to Chinese or any other script. Never use the characters < or >.",
+      'Reply with JSON only, no prose: {"texts":["...","...","...","..."]}',
+    ].join("\n");
+    return clipTask("thumbnail text", system, user, (content) => ({ texts: toThumbnailTexts(parseJson(content, thumbnailReply).texts, keepCjk) }));
+  });
+}
+
+/** Trim, drop empties/duplicates/over-long ones; same < > and CJK rules as the metadata. */
+export function toThumbnailTexts(texts: string[], keepCjk: boolean): string[] {
+  const clean = texts
+    .map((t) => (keepCjk ? t : stripCjk(t)).replace(/[<>"#]/g, "").replace(/\s+/g, " ").trim())
+    .filter((t) => t.length > 0 && t.length <= 40);
+  const unique = [...new Set(clean)].slice(0, 6);
+  if (unique.length === 0) throw new Error("no usable thumbnail text in reply");
+  return unique;
 }
 
 /**

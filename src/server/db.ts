@@ -60,6 +60,18 @@ db.run(`
   )
 `);
 
+// AI text for one finished clip (title/description, thumbnail text): the first suggestion is reused,
+// only an explicit "Suggest again" spends tokens. Lives as long as the clip (pruned in cleanup).
+db.run(`
+  CREATE TABLE IF NOT EXISTS clip_ai (
+    job_id     TEXT NOT NULL,
+    kind       TEXT NOT NULL,       -- 'metadata' | 'thumbnail'
+    reply      TEXT NOT NULL,       -- JSON as returned to the client
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (job_id, kind)
+  )
+`);
+
 // YouTube upload: one OAuth refresh token per account (youtube.upload scope only). Key as user_settings.
 db.run(`
   CREATE TABLE IF NOT EXISTS youtube_tokens (

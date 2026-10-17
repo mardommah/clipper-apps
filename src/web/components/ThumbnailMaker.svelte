@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { api } from "../lib/api";
   import type { ClipEntry } from "../lib/clips.svelte";
+  import Spinner from "./Spinner.svelte";
 
-  // Drawn in the browser from the finished clip: no server encode on the i3, and the file is
-  // same-origin so the canvas stays exportable.
-  let { clip }: { clip: ClipEntry } = $props();
+  // Drawn in the browser on frames the server saved WITHOUT subtitles while encoding the clip
+  // (same-origin, so the canvas stays exportable). No extra encode on the i3.
+  let { clip, aiEnabled = false }: { clip: ClipEntry; aiEnabled?: boolean } = $props();
 
   const COLORS = [
     { label: "White", value: "#ffffff" },
@@ -12,33 +14,52 @@
   ];
   const STRIP = 6;
 
-  let video = $state<HTMLVideoElement>();
   let canvas = $state<HTMLCanvasElement>();
-  let duration = $state(0);
-  let time = $state(0);
-  let frames = $state<{ t: number; src: string }[]>([]);
+  let frames = $state<{ t: number; url: string }[]>([]);
+  let loading = $state(true);
+  let index = $state(0);
+  let image = $state<HTMLImageElement | null>(null);
   /** null = follow the clip's title (it may arrive later from "Suggest with AI"). */
   let typed = $state<string | null>(null);
   const text = $derived(typed ?? clip.meta?.title ?? "");
   let position = $state<"top" | "bottom">("bottom");
   let color = $state(COLORS[1].value);
   let shade = $state(true);
-  let frameReady = $state(false);
   let error = $state("");
 
-  const src = $derived(`/clips/${clip.outputPath}`);
+  let ideas = $state<string[]>([]);
+  let suggesting = $state(false);
+  let ideaNote = $state("");
 
-  function seek(el: HTMLVideoElement, t: number): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const done = () => { el.removeEventListener("error", fail); resolve(); };
-      const fail = () => { el.removeEventListener("seeked", done); reject(new Error("Could not read the clip")); };
-      el.addEventListener("seeked", done, { once: true });
-      el.addEventListener("error", fail, { once: true });
-      el.currentTime = t;
-    });
+  const strip = $derived(
+    frames.length <= STRIP ? frames.map((_, i) => i) : Array.from({ length: STRIP }, (_, i) => Math.round(((i + 0.5) * frames.length) / STRIP - 0.5))
+  );
+
+  $effect(() => {
+    api.clipFrames(clip.id).then(
+      (r) => {
+        frames = r.frames;
+        loading = false;
+        if (frames.length > 0) pick(Math.floor(frames.length / 3));
+      },
+      (err) => {
+        loading = false;
+        error = err instanceof Error ? err.message : "Could not load frames";
+      }
+    );
+  });
+
+  function pick(i: number) {
+    index = i;
+    const img = new Image();
+    img.onload = () => {
+      if (index === i) image = img;
+    };
+    img.onerror = () => (error = "Could not load this frame. The clip may have expired.");
+    img.src = frames[i].url;
   }
 
-  /** Greedy word wrap, then shrink until the title fits in 3 lines. */
+  /** Greedy word wrap, then shrink until the text fits in 3 lines. */
   function layout(ctx: CanvasRenderingContext2D, words: string[], maxWidth: number, start: number, min: number) {
     for (let size = start; ; size = Math.max(min, Math.floor(size * 0.92))) {
       ctx.font = `700 ${size}px "IBM Plex Sans", Impact, sans-serif`;
@@ -53,18 +74,15 @@
     }
   }
 
-  async function draw() {
-    if (!video || !canvas || !frameReady) return;
-    const vertical = video.videoHeight > video.videoWidth;
-    // YouTube's recommended 1280x720; vertical clips are 720x1280 already.
-    const [W, H] = vertical ? [720, 1280] : [1280, 720];
+  async function draw(img: HTMLImageElement) {
+    if (!canvas) return;
+    // Frames are already 1280x720 (landscape) or 720x1280 (Shorts).
+    const [W, H] = [img.naturalWidth, img.naturalHeight];
+    const vertical = H > W;
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext("2d")!;
-    const scale = Math.max(W / video.videoWidth, H / video.videoHeight);
-    const w = video.videoWidth * scale;
-    const h = video.videoHeight * scale;
-    ctx.drawImage(video, (W - w) / 2, (H - h) / 2, w, h);
+    ctx.drawImage(img, 0, 0, W, H);
 
     const words = text.trim().toUpperCase().split(/\s+/).filter(Boolean);
     if (words.length === 0) return;
@@ -96,57 +114,24 @@
     });
   }
 
-  async function pick(t: number) {
-    if (!video) return;
-    time = t;
-    try {
-      await seek(video, t);
-      frameReady = true;
-      draw();
-    } catch (err) {
-      error = (err as Error).message;
-    }
-  }
-
-  /** Small previews spread across the clip, read from a second element so the main frame stays put. */
-  async function buildStrip(d: number) {
-    const scout = document.createElement("video");
-    scout.muted = true;
-    scout.preload = "auto";
-    scout.src = src;
-    const small = document.createElement("canvas");
-    const out: { t: number; src: string }[] = [];
-    try {
-      await new Promise((resolve, reject) => { scout.onloadeddata = resolve; scout.onerror = reject; });
-      for (let i = 0; i < STRIP; i++) {
-        const t = (d * (i + 0.5)) / STRIP;
-        await seek(scout, t);
-        small.width = 160;
-        small.height = Math.round((160 * scout.videoHeight) / scout.videoWidth);
-        small.getContext("2d")!.drawImage(scout, 0, 0, small.width, small.height);
-        out.push({ t, src: small.toDataURL("image/jpeg", 0.7) });
-        frames = [...out];
-      }
-    } catch {
-      /* The strip is a shortcut; the slider still works. */
-    } finally {
-      scout.removeAttribute("src");
-      scout.load();
-    }
-  }
-
-  function onMetadata() {
-    if (!video) return;
-    duration = video.duration;
-    pick(Math.min(duration / 3, Math.max(0, duration - 0.1)));
-    buildStrip(duration);
-  }
-
   $effect(() => {
-    // Redraw on any option change.
     void [text, position, color, shade];
-    draw();
+    if (image) draw(image);
   });
+
+  // First request reads the server cache (0 tokens when already suggested); "again" asks the AI.
+  async function suggest(fresh: boolean) {
+    suggesting = true;
+    ideaNote = "";
+    try {
+      const r = await api.thumbnailText(clip.id, fresh);
+      ideas = r.texts;
+    } catch (err) {
+      ideaNote = err instanceof Error ? err.message : "Could not write a suggestion";
+    } finally {
+      suggesting = false;
+    }
+  }
 
   function download() {
     canvas?.toBlob(
@@ -164,52 +149,71 @@
   }
 </script>
 
-<section class="card mt-4 space-y-4 p-4">
+<section class="card space-y-4 p-4">
   <h2 class="panel-label">Thumbnail</h2>
-  <video bind:this={video} {src} muted playsinline preload="auto" onloadedmetadata={onMetadata} class="hidden"></video>
 
-  <canvas bind:this={canvas} class="mx-auto block max-h-[50dvh] w-auto max-w-full rounded-[10px] bg-black" aria-label="Thumbnail preview"></canvas>
-  {#if error}<p class="text-xs text-warn">{error}. The clip may have been deleted; create it again.</p>{/if}
+  {#if loading}
+    <p class="flex items-center gap-2 text-xs text-ink-3"><Spinner class="h-4 w-4" /> Loading frames</p>
+  {:else if frames.length === 0}
+    <p class="text-xs text-warn">{error || "This clip has no saved frames (made before thumbnails were added). Create the clip again to make a thumbnail."}</p>
+  {:else}
+    <canvas bind:this={canvas} class="mx-auto block max-h-[50dvh] w-auto max-w-full rounded-[10px] bg-black" aria-label="Thumbnail preview"></canvas>
+    {#if error}<p class="text-xs text-warn">{error}</p>{/if}
 
-  {#if frames.length > 0}
     <div class="grid grid-cols-6 gap-1.5">
-      {#each frames as frame (frame.t)}
-        <button onclick={() => pick(frame.t)} class="pick overflow-hidden p-0" class:pick-on={Math.abs(frame.t - time) < 0.05} aria-label="Use frame at {frame.t.toFixed(1)} seconds">
-          <img src={frame.src} alt="" class="block w-full" />
+      {#each strip as i (i)}
+        <button onclick={() => pick(i)} class="pick overflow-hidden p-0" class:pick-on={i === index} aria-label="Use frame at {frames[i].t} seconds">
+          <img src={frames[i].url} alt="" loading="lazy" class="block w-full" />
         </button>
       {/each}
     </div>
+    <label class="block text-xs text-ink-3">
+      Frame <span class="font-mono">{frames[index].t} s</span>
+      <input type="range" min={0} max={frames.length - 1} step={1} value={index} oninput={(e) => pick(Number(e.currentTarget.value))} class="mt-2 w-full accent-accent" />
+    </label>
+    <p class="text-xs text-ink-3">Frames are saved without subtitles, so any moment works.</p>
+
+    <label class="block text-xs text-ink-3">
+      Text
+      <input value={text} oninput={(e) => (typed = e.currentTarget.value)} maxlength={80} placeholder="Leave empty for a plain frame" class="field mt-2 text-sm" />
+    </label>
+
+    {#if aiEnabled}
+      <div class="space-y-2">
+        <button type="button" onclick={() => suggest(ideas.length > 0)} disabled={suggesting} class="btn btn-quiet w-full">
+          {#if suggesting}<Spinner class="h-4 w-4" /> Reading the clip transcript{:else if ideas.length > 0}Suggest again with AI{:else}Suggest text with AI{/if}
+        </button>
+        {#if ideas.length > 0}
+          <div class="flex flex-wrap gap-2">
+            {#each ideas as idea (idea)}
+              <button onclick={() => (typed = idea)} class="pick px-3 py-2 text-xs" class:pick-on={text === idea}>{idea}</button>
+            {/each}
+          </div>
+        {/if}
+        {#if ideaNote}<p class="text-xs text-warn">{ideaNote}</p>{/if}
+      </div>
+    {/if}
+
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <span class="mb-2 block text-xs text-ink-3">Position</span>
+        <div class="flex gap-2">
+          {#each ["top", "bottom"] as const as p (p)}
+            <button onclick={() => (position = p)} aria-pressed={position === p} class="pick flex-1 py-2 text-xs" class:pick-on={position === p}>{p === "top" ? "Top" : "Bottom"}</button>
+          {/each}
+        </div>
+      </div>
+      <div>
+        <span class="mb-2 block text-xs text-ink-3">Color</span>
+        <div class="flex items-center gap-2">
+          {#each COLORS as c (c.value)}
+            <button onclick={() => (color = c.value)} aria-label="{c.label} text" aria-pressed={color === c.value} class="h-9 w-9 rounded-full border-2 {color === c.value ? 'border-accent' : 'border-line'}" style:background-color={c.value}></button>
+          {/each}
+          <label class="ml-auto flex items-center gap-2 text-xs text-ink-2"><input type="checkbox" bind:checked={shade} class="accent-accent" /> Shade</label>
+        </div>
+      </div>
+    </div>
+
+    <button onclick={download} disabled={!image} class="btn btn-quiet w-full">Save thumbnail (JPG)</button>
   {/if}
-  <label class="block text-xs text-ink-3">
-    Frame <span class="font-mono">{time.toFixed(1)} s</span>
-    <input type="range" min={0} max={Math.max(0, duration - 0.05)} step={0.1} value={time} onchange={(e) => pick(Number(e.currentTarget.value))} disabled={!duration} class="mt-2 w-full accent-accent" />
-  </label>
-  <p class="text-xs text-ink-3">Subtitles are burned into the clip. Pick a frame between lines for a clean picture.</p>
-
-  <label class="block text-xs text-ink-3">
-    Text
-    <input value={text} oninput={(e) => (typed = e.currentTarget.value)} maxlength={80} placeholder="Leave empty for a plain frame" class="field mt-2 text-sm" />
-  </label>
-
-  <div class="grid grid-cols-2 gap-3">
-    <div>
-      <span class="mb-2 block text-xs text-ink-3">Position</span>
-      <div class="flex gap-2">
-        {#each ["top", "bottom"] as const as p (p)}
-          <button onclick={() => (position = p)} aria-pressed={position === p} class="pick flex-1 py-2 text-xs" class:pick-on={position === p}>{p === "top" ? "Top" : "Bottom"}</button>
-        {/each}
-      </div>
-    </div>
-    <div>
-      <span class="mb-2 block text-xs text-ink-3">Color</span>
-      <div class="flex items-center gap-2">
-        {#each COLORS as c (c.value)}
-          <button onclick={() => (color = c.value)} aria-label="{c.label} text" aria-pressed={color === c.value} class="h-9 w-9 rounded-full border-2 {color === c.value ? 'border-accent' : 'border-line'}" style:background-color={c.value}></button>
-        {/each}
-        <label class="ml-auto flex items-center gap-2 text-xs text-ink-2"><input type="checkbox" bind:checked={shade} class="accent-accent" /> Shade</label>
-      </div>
-    </div>
-  </div>
-
-  <button onclick={download} disabled={!frameReady} class="btn btn-quiet w-full">Save thumbnail (JPG)</button>
 </section>

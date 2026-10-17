@@ -12,6 +12,7 @@
   import MomentsList from "./components/MomentsList.svelte";
   import MyClips from "./components/MyClips.svelte";
   import Spinner from "./components/Spinner.svelte";
+  import Steps from "./components/Steps.svelte";
   import TimeRangeSelector from "./components/TimeRangeSelector.svelte";
   import Trending from "./components/Trending.svelte";
   import ViralMoments from "./components/ViralMoments.svelte";
@@ -64,6 +65,14 @@
   let wordPosition = $state<WordPosition>("center");
 
   let tab = $state<"chapters" | "viral">("chapters");
+  const EDITOR_STEPS = [
+    { id: "range", label: "Range" },
+    { id: "format", label: "Format" },
+    { id: "subtitles", label: "Subtitles" },
+    { id: "create", label: "Create" },
+  ];
+  let editorStep = $state(0);
+  const lastStep = EDITOR_STEPS.length - 1;
   let viral = $state<{
     moments: ViralMoment[];
     loading: boolean;
@@ -125,6 +134,7 @@
     cropX = 0.5;
     subtitleDelay = 0; // caption timing is per video
     tab = "chapters";
+    editorStep = 0;
     viral = { moments: [], loading: false, error: "" };
 
     loadingInfo = true;
@@ -214,11 +224,19 @@
         } running`
   );
   const clipLabel = $derived(
-    `${format === "shorts" ? "Shorts 1080x1920" : "Landscape 1920x1080"}${
+    `${format === "shorts" ? "Shorts 720x1280" : "Landscape 1920x1080"}${
       subtitleLang === "none" ? "" : ` · ${subtitleLang} subtitles`
     }${speed === 1 ? "" : ` · ${speed}x`}`
   );
   const rangeLabel = $derived(`${formatTime(startTime)} -> ${formatTime(endTime)} · ${formatTime(endTime - startTime)}`);
+  /** "Create" step: [label, value, step to edit it]. */
+  const summary = $derived<[string, string, number][]>([
+    ["Range", rangeLabel, 0],
+    ["Format", format === "shorts" ? "Shorts 720x1280" : "Landscape 1920x1080", 1],
+    ...(format === "shorts" ? [["Framing", autoFrameEnabled && autoFrame ? "Follow faces" : `Manual, ${Math.round(cropX * 100)}%`, 1] as [string, string, number]] : []),
+    ["Speed", `${speed}x`, 1],
+    ["Subtitles", subtitleLang === "none" ? "None" : `${subtitleLang}, ${subtitleStyle}${wordAnimation === "none" ? "" : `, word by word (${wordAnimation}, ${wordPosition})`}`, 2],
+  ]);
 
   const tabClass = (active: boolean) =>
     `flex-1 rounded-md px-2 py-2 text-sm transition-colors ${
@@ -317,29 +335,49 @@
           {#if trendingEnabled}<Trending onpick={openVideo} />{/if}
         {:else}
           {#key videoId}
+            <Steps steps={EDITOR_STEPS} bind:current={editorStep} />
             <div class="grid gap-5 md:grid-cols-[minmax(0,1fr)_280px] md:items-start lg:grid-cols-[minmax(0,1fr)_340px]">
+              <!-- The player stays on every step: range, framing and subtitles all preview in it. -->
               <div class="min-w-0 space-y-5">
                 {#if info?.title}<h2 class="truncate text-[15px] font-medium text-ink">{info.title}</h2>{/if}
                 <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} {wordAnimation} {wordPosition} following={autoFrameEnabled && autoFrame} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
-                {#if duration > 0}
+                {#if duration > 0 && editorStep === 0}
                   <section class="border-b border-line pb-5">
                     <div class="mb-3 flex items-center justify-between gap-3"><h3 class="panel-label">Clip range</h3><span class="font-mono text-xs text-ink-2">{rangeLabel}</span></div>
                     <TimeRangeSelector bind:startTime bind:endTime {duration} {currentTime} />
-                    <p class="mt-3 text-xs text-ink-3">Drag the red handles, or pick a moment below.</p>
+                    <p class="mt-3 text-xs text-ink-3">Drag the red handles, or pick a moment.</p>
                   </section>
-                  <section><h3 class="panel-label mb-3">Output</h3><FormatSelector bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig bind:wordAnimation bind:wordPosition bind:cropX bind:autoFrame bind:speed bind:subtitleDelay {autoFrameEnabled} availableLanguages={info?.subtitleLanguages ?? []} /></section>
                 {/if}
               </div>
               <aside class="min-w-0 space-y-5">
-                <section>
-                  <div class="mb-3 flex gap-1 rounded-lg bg-surface-2/60 p-1">
-                    <button onclick={() => (tab = "chapters")} class={tabClass(tab === "chapters")}>Chapters</button>
-                    <button onclick={() => (tab = "viral")} class={tabClass(tab === "viral")}>Viral moments</button>
-                  </div>
-                  {#if loadingInfo}<div class="py-4 text-center text-ink-3"><Spinner class="mx-auto mb-2 h-6 w-6 text-accent" /><p class="text-sm">Reading chapters and captions...</p></div>
-                  {:else if tab === "chapters"}<MomentsList chapters={info?.chapters ?? []} onselect={selectRange} />
-                  {:else}<ViralMoments {...viral} availableLanguages={info?.subtitleLanguages ?? []} downloadedSubtitles={info?.downloadedSubtitles ?? []} hasHeatmap={(info?.heatmap.length ?? 0) > 0} {aiEnabled} onanalyzeai={analyzeAi} onanalyze={analyzeViral} onselect={selectRange} />{/if}
-                </section>
+                {#if editorStep === 0}
+                  <section>
+                    <div class="mb-3 flex gap-1 rounded-lg bg-surface-2/60 p-1">
+                      <button onclick={() => (tab = "chapters")} class={tabClass(tab === "chapters")}>Chapters</button>
+                      <button onclick={() => (tab = "viral")} class={tabClass(tab === "viral")}>Viral moments</button>
+                    </div>
+                    {#if loadingInfo}<div class="py-4 text-center text-ink-3"><Spinner class="mx-auto mb-2 h-6 w-6 text-accent" /><p class="text-sm">Reading chapters and captions...</p></div>
+                    {:else if tab === "chapters"}<MomentsList chapters={info?.chapters ?? []} onselect={selectRange} />
+                    {:else}<ViralMoments {...viral} availableLanguages={info?.subtitleLanguages ?? []} downloadedSubtitles={info?.downloadedSubtitles ?? []} hasHeatmap={(info?.heatmap.length ?? 0) > 0} {aiEnabled} onanalyzeai={analyzeAi} onanalyze={analyzeViral} onselect={selectRange} />{/if}
+                  </section>
+                {:else if editorStep === 1 || editorStep === 2}
+                  <section>
+                    <h3 class="panel-label mb-3">{editorStep === 1 ? "Format and framing" : "Subtitles"}</h3>
+                    <FormatSelector part={editorStep === 1 ? "format" : "subtitles"} bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig bind:wordAnimation bind:wordPosition bind:cropX bind:autoFrame bind:speed bind:subtitleDelay {autoFrameEnabled} availableLanguages={info?.subtitleLanguages ?? []} />
+                  </section>
+                {:else}
+                  <section class="card p-4">
+                    <h3 class="panel-label mb-3">Ready to create</h3>
+                    <dl class="space-y-2 text-sm">
+                      {#each summary as [label, value, step] (label)}
+                        <div class="flex items-baseline justify-between gap-3 border-b border-line pb-2 last:border-0">
+                          <dt class="text-ink-3">{label}</dt>
+                          <dd class="min-w-0 truncate text-right text-ink">{value} <button onclick={() => (editorStep = step)} class="ml-1 text-xs text-accent underline-offset-2 hover:underline">Edit</button></dd>
+                        </div>
+                      {/each}
+                    </dl>
+                  </section>
+                {/if}
               </aside>
             </div>
           {/key}
@@ -347,9 +385,14 @@
       </main>
       {#if videoId && duration > 0}
         <div class="sticky bottom-0 z-20 border-t border-line bg-surface/95 pb-safe backdrop-blur">
-          <div class="mx-auto flex w-full max-w-6xl items-center gap-4 px-4 py-3">
+          <div class="mx-auto flex w-full max-w-6xl items-center gap-3 px-4 py-3">
+            <button onclick={() => (editorStep = Math.max(0, editorStep - 1))} disabled={editorStep === 0} class="btn btn-quiet shrink-0">Previous</button>
             <div class="hidden min-w-0 flex-1 sm:block"><p class="truncate text-sm text-ink">{clipLabel}</p><p class="truncate font-mono text-[11px] text-ink-3">{rangeLabel}</p></div>
-            <ClipButton class="w-full sm:w-auto sm:min-w-[260px]" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, speed, subtitleDelay, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig, wordAnimation, wordPosition }} />
+            {#if editorStep < lastStep}
+              <button onclick={() => (editorStep += 1)} class="btn btn-primary ml-auto flex-1 sm:w-auto sm:min-w-[200px] sm:flex-none">Next: {EDITOR_STEPS[editorStep + 1].label}</button>
+            {:else}
+              <ClipButton class="ml-auto flex-1 sm:w-auto sm:min-w-[260px] sm:flex-none" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, speed, subtitleDelay, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig, wordAnimation, wordPosition }} />
+            {/if}
           </div>
         </div>
       {/if}

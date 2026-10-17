@@ -77,7 +77,7 @@ export const trendingQuery = z.object({
 const ytText = (max: number) =>
   z.string().trim().max(max).refine((s) => !/[<>]/.test(s), "YouTube does not allow < or > in titles, descriptions or tags");
 
-export const clipJobBody = z.object({ jobId: z.uuid() });
+export const clipJobBody = z.object({ jobId: z.uuid(), fresh: z.boolean().default(false) }); // fresh = "Suggest again" (costs tokens)
 export const uploadQuery = z.object({ jobId: z.uuid() });
 export const youtubeUpload = z.object({
   jobId: z.uuid(),

@@ -10,7 +10,7 @@ import { BUILD_ID } from "$shared/build";
 import { config } from "./config";
 import { enqueue, finishedClip, getJob, initJobs, isFinal, watchJob } from "./jobs";
 import { pushPublicKey } from "./push";
-import { aiEnabled, aiMoments, clipMetadata } from "./ai";
+import { aiEnabled, aiMoments, clipMetadata, thumbnailTexts } from "./ai";
 import { getTrending, trendingEnabled } from "./trending";
 import {
   aiRequest,
@@ -27,7 +27,7 @@ import {
   youtubeUpload,
 } from "./schema";
 import { getVideoInfo, readCachedSrt } from "./video-info";
-import { clipThumbnail, previewFraming } from "./clip";
+import { clipFrames, clipThumbnail, previewFraming } from "./clip";
 import { autoFrameAvailable } from "./autoframe";
 import { accountKey, assertAuthConfig, authApi, requireAuth } from "./auth";
 import { db } from "./db";
@@ -151,13 +151,32 @@ const api = new Hono()
   .get("/youtube", (c) => c.json({ connected: youtubeUploadEnabled && isConnected(accountKey(c)) }))
   .post("/clip-metadata", zValidator("json", clipJobBody, onInvalid), async (c) => {
     if (!aiEnabled) return c.json({ error: "AI not configured" }, 503);
-    const clip = finishedClip(c.req.valid("json").jobId);
+    const { jobId, fresh } = c.req.valid("json");
+    const clip = finishedClip(jobId);
     if (!clip) return c.json({ error: "Clip expired or not finished" }, 404);
     try {
-      return c.json(await clipMetadata(clip.req));
+      return c.json(await clipMetadata(jobId, clip.req, fresh));
     } catch (err) {
       return c.json({ error: errorMessage(err) }, 502);
     }
+  })
+  .post("/thumbnail-text", zValidator("json", clipJobBody, onInvalid), async (c) => {
+    if (!aiEnabled) return c.json({ error: "AI not configured" }, 503);
+    const { jobId, fresh } = c.req.valid("json");
+    const clip = finishedClip(jobId);
+    if (!clip) return c.json({ error: "Clip expired or not finished" }, 404);
+    try {
+      return c.json(await thumbnailTexts(jobId, clip.req, fresh));
+    } catch (err) {
+      return c.json({ error: errorMessage(err) }, 502);
+    }
+  })
+  // Subtitle-free frames saved while the clip was encoded, for the thumbnail maker.
+  .get("/clip-frames", zValidator("query", uploadQuery, onInvalid), async (c) => {
+    const jobId = c.req.valid("query").jobId;
+    const clip = finishedClip(jobId);
+    if (!clip) return c.json({ error: "Clip expired or not finished" }, 404);
+    return c.json(await clipFrames(jobId, clip.req));
   })
   // Idempotent like /ai-moments: first call starts the upload, GET polls it.
   .post("/youtube/upload", zValidator("json", youtubeUpload, onInvalid), (c) => {
@@ -194,6 +213,11 @@ const app = new Hono()
     const path = await clipThumbnail(id);
     if (!path) return c.notFound();
     return new Response(Bun.file(path), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
+  })
+  .get("/clips/:dir{[0-9a-f-]{36}-frames}/:file{\\d{3}\\.jpg}", async (c) => {
+    const file = Bun.file(join(config.clipsDir, c.req.param("dir"), c.req.param("file")));
+    if (!(await file.exists())) return c.notFound();
+    return new Response(file, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
   })
   .get("/clips/:name{[0-9a-f-]{36}\\.mp4}", async (c) => {
     const name = c.req.param("name");

@@ -26,11 +26,12 @@
     });
   }
 
-  async function suggest() {
+  // First suggestion comes from the server cache when there is one (0 tokens); "again" asks the AI.
+  async function suggest(fresh: boolean) {
     generating = true;
     error = "";
     try {
-      const meta = await api.clipMetadata(clip.id);
+      const meta = await api.clipMetadata(clip.id, fresh);
       title = meta.title;
       description = meta.description;
       tags = meta.tags.join(", ");
@@ -69,7 +70,7 @@
   <h2 class="panel-label mb-3">Title and description</h2>
 
   {#if aiEnabled}
-    <button type="button" onclick={suggest} disabled={generating} class="btn w-full {hasText ? 'btn-quiet' : 'btn-primary'}">
+    <button type="button" onclick={() => suggest(hasText)} disabled={generating} class="btn w-full {hasText ? 'btn-quiet' : 'btn-primary'}">
       {#if generating}<Spinner class="h-4 w-4" /> Reading the clip transcript{:else if hasText}Suggest again with AI{:else}Suggest with AI{/if}
     </button>
     <p class="mt-2 text-xs text-ink-3">Written from what is said in this clip and the source video title. Edit anything before posting.</p>
