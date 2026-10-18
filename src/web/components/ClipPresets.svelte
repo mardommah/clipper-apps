@@ -59,7 +59,7 @@
       <input bind:value={name} maxlength={40} placeholder="Preset name" aria-label="Preset name" class="field min-w-0 flex-1 py-2 text-sm" />
       <button disabled={busy || !name.trim()} class="btn btn-quiet shrink-0 text-sm">Save</button>
     </form>
-    <p class="text-[11px] text-ink-3">Saves format, framing, banner, speed, subtitle style and the source credit on/off. Range and headline stay per video. Same name replaces the preset.</p>
+    <p class="text-[11px] text-ink-3">Saves format, framing, banner, speed, subtitle style and the text layout (positions, styles, extra texts). Range, source credit and headline stay per video. Same name replaces the preset.</p>
   {/if}
   {#if error}<p class="text-xs text-warn">{error}</p>{:else if message}<p class="text-xs text-ink-2" aria-live="polite">{message}</p>{/if}
 </div>

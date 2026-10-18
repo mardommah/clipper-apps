@@ -142,7 +142,7 @@
             </label>
           {/each}
         </div>
-        <p class="text-xs text-ink-3">The video sits in a {banner.ratio} box in the middle; the headline goes on the band above it. Same colour twice = solid.</p>
+        <p class="text-xs text-ink-3">The video sits in a {banner.ratio} box in the middle; texts set to "Above video" or "Below video" go on the bands. Same colour twice = solid.</p>
       {/if}
     </div>
   {/if}

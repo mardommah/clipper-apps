@@ -1,7 +1,7 @@
 <script lang="ts">
   import { DEFAULT_CUSTOM_CONFIG, type CustomSubtitleConfig, type SubtitleStyle, type WordAnimation, type WordPosition } from "$shared/subtitle-styles";
   import type { Banner } from "$shared/banner";
-  import { sourceCredit, type ClipOverlay } from "$shared/overlay";
+  import { defaultTexts, refillTexts, sourceCredit, type TextLayer } from "$shared/overlay";
   import { loadSavedStyle } from "./lib/subtitle-style.svelte";
   import { findMoments } from "$shared/moments";
   import type { ViralMoment } from "$shared/transcript-analyzer";
@@ -69,7 +69,9 @@
   let wordAnimation = $state<WordAnimation>("none");
   let wordPosition = $state<WordPosition>("center");
   let banner = $state<Banner | null>(null);
-  let overlay = $state<ClipOverlay>({ source: "", headline: "" });
+  let texts = $state<TextLayer[]>(defaultTexts(""));
+  /** Text layer open in the Text step (dragged in the preview). */
+  let selectedText = $state("");
   /** Title of the last picked chapter/moment; becomes the headline until the user types one. */
   let momentTitle = $state("");
   let headlineEdited = $state(false);
@@ -114,7 +116,7 @@
   /** Settings a preset saves; range, crop position, delay and headline stay per video. */
   const presetSettings = $derived<Omit<ClipPreset, "name">>({
     format, autoFrame, speed, subtitles: subtitleLang !== "none", subtitleStyle, customSubtitleConfig: customConfig,
-    wordAnimation, wordPosition, banner, source: overlay.source.trim() !== "",
+    wordAnimation, wordPosition, banner, texts,
   });
 
   function applyPreset(p: ClipPreset) {
@@ -123,7 +125,10 @@
     // Languages are per video: keep the picked one, else the first transcript this video has.
     if (!p.subtitles) subtitleLang = "none";
     else if (subtitleLang === "none") subtitleLang = info?.downloadedSubtitles[0] ?? info?.subtitleLanguages[0] ?? "none";
-    overlay.source = p.source ? sourceCredit(info?.channel ?? "") : "";
+    // Layout comes from the preset, credit and headline from this video. Presets from before text layers only knew source on/off.
+    const headline = texts.find((t) => t.role === "headline")?.text ?? "";
+    const layout = p.texts ?? defaultTexts("").filter((t) => p.source || t.role !== "source");
+    texts = refillTexts(layout, info?.channel ?? "", headline);
   }
 
   api.features().then(
@@ -161,7 +166,8 @@
     subtitleLang = "none";
     cropX = 0.5;
     subtitleDelay = 0; // caption timing is per video
-    overlay = { source: "", headline: "" };
+    // Same text layout on the next video; credit and headline are per video.
+    texts = refillTexts(texts, "", "");
     momentTitle = "";
     headlineEdited = false;
     tab = "chapters";
@@ -173,7 +179,7 @@
       const result = await api.videoInfo(id);
       if (videoId === id) {
         info = result;
-        overlay.source = sourceCredit(result.channel ?? "");
+        for (const t of texts) if (t.role === "source") t.text = sourceCredit(result.channel ?? "");
         // Fallback when the embed can't report a duration (embedding disabled, blocked by an extension).
         if (duration === 0 && result.duration > 0) duration = endTime = result.duration;
         // No chapters → replay data / transcript are the only sources of moments; run right away.
@@ -194,7 +200,7 @@
     startTime = start;
     endTime = end;
     momentTitle = title;
-    if (!headlineEdited) overlay.headline = title;
+    if (!headlineEdited) for (const t of texts) if (t.role === "headline") t.text = title;
   }
 
   /** lang = null → replay heatmap only (video has no transcript). */
@@ -270,7 +276,7 @@
     ...(format === "shorts" ? [["Framing", autoFrameEnabled && autoFrame ? "Follow faces" : `Manual, ${Math.round(cropX * 100)}%`, 1] as [string, string, number]] : []),
     ["Speed", `${speed}x`, 1],
     ["Subtitles", subtitleLang === "none" ? "None" : `${subtitleLang}, ${subtitleStyle}${wordAnimation === "none" ? "" : `, word by word (${wordAnimation}, ${wordPosition})`}`, 2],
-    ["Text", [overlay.source.trim() && "Source credit", overlay.headline.trim() && "Headline"].filter(Boolean).join(" + ") || "None", 3],
+    ["Text", texts.filter((t) => t.text.trim()).map((t) => ({ source: "Source credit", headline: "Headline", text: "Text" })[t.role]).join(" + ") || "None", 3],
   ]);
 
   const tabClass = (active: boolean) =>
@@ -375,7 +381,7 @@
               <!-- The player stays on every step: range, framing and subtitles all preview in it. -->
               <div class="min-w-0 space-y-5">
                 {#if info?.title}<h2 class="truncate text-[15px] font-medium text-ink">{info.title}</h2>{/if}
-                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} {wordAnimation} {wordPosition} {overlay} banner={format === "shorts" ? banner : null} following={autoFrameEnabled && autoFrame} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
+                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} {wordAnimation} {wordPosition} bind:texts bind:selectedId={selectedText} editText={editorStep === 3} banner={format === "shorts" ? banner : null} following={autoFrameEnabled && autoFrame} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
                 {#if duration > 0 && editorStep === 0}
                   <section class="border-b border-line pb-5">
                     <div class="mb-3 flex items-center justify-between gap-3"><h3 class="panel-label">Clip range</h3><span class="font-mono text-xs text-ink-2">{rangeLabel}</span></div>
@@ -406,7 +412,7 @@
                 {:else if editorStep === 3}
                   <section>
                     <h3 class="panel-label mb-3">Text on video</h3>
-                    <OverlayEditor bind:overlay bind:headlineEdited channel={info?.channel ?? ""} {momentTitle} />
+                    <OverlayEditor bind:texts bind:selectedId={selectedText} bind:headlineEdited channel={info?.channel ?? ""} {momentTitle} isShorts={format === "shorts"} />
                   </section>
                 {:else}
                   <section class="card p-4">
@@ -438,7 +444,7 @@
             {#if editorStep < lastStep}
               <button onclick={() => (editorStep += 1)} class="btn btn-primary ml-auto flex-1 sm:w-auto sm:min-w-[200px] sm:flex-none">Next: {EDITOR_STEPS[editorStep + 1].label}</button>
             {:else}
-              <ClipButton class="ml-auto flex-1 sm:w-auto sm:min-w-[260px] sm:flex-none" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, speed, subtitleDelay, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig, wordAnimation, wordPosition, overlay, banner: format === "shorts" && banner ? banner : undefined }} />
+              <ClipButton class="ml-auto flex-1 sm:w-auto sm:min-w-[260px] sm:flex-none" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, speed, subtitleDelay, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig, wordAnimation, wordPosition, texts, banner: format === "shorts" && banner ? banner : undefined }} />
             {/if}
           </div>
         </div>

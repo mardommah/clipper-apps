@@ -1,5 +1,5 @@
 import type { Banner } from "./banner";
-import type { ClipOverlay } from "./overlay";
+import type { TextLayer } from "./overlay";
 import type { CustomSubtitleConfig, SubtitleStyle, WordAnimation, WordPosition } from "./subtitle-styles";
 
 export type ClipFormat = "landscape" | "shorts";
@@ -27,8 +27,10 @@ export interface ClipRequest {
   wordAnimation?: WordAnimation;
   /** Where word-by-word captions sit. Optional for older queued jobs (= center). */
   wordPosition?: WordPosition;
-  /** Source credit + headline burned over the clip. Optional for older queued jobs. */
-  overlay?: ClipOverlay;
+  /** Text layers burned over the clip (source credit, headline, extra text). */
+  texts?: TextLayer[];
+  /** Before text layers: jobs queued on that build still carry this (see legacyTexts). */
+  overlay?: { source?: string; headline?: string };
   /** Shorts only: gradient background with the video in a box of this ratio. Absent = video fills the frame. */
   banner?: Banner;
 }
@@ -50,8 +52,10 @@ export interface ClipPreset {
   wordPosition: WordPosition;
   /** Shorts banner layout, null = video fills the frame. */
   banner: Banner | null;
-  /** Show the "Source: YT/@channel" credit. */
-  source: boolean;
+  /** Text layers as a template: source/headline text is refilled per video, extra text is kept. */
+  texts?: TextLayer[];
+  /** Presets saved before text layers: show the source credit or not. */
+  source?: boolean;
 }
 
 export const MAX_PRESETS = 20;

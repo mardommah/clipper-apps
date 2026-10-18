@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { WORD_ANIMATIONS, WORD_POSITIONS, type WordAnimation, type WordPosition } from "$shared/subtitle-styles";
 import { BANNER_RATIOS, type BannerRatio } from "$shared/banner";
-import { OVERLAY_LIMITS } from "$shared/overlay";
+import { TEXT_FONTS, TEXT_LIMITS, TEXT_SLOTS, type TextSlot } from "$shared/overlay";
 import { CLIP_SPEEDS, MAX_PRESETS, TRENDING_CATEGORIES, type TrendingCategory } from "$shared/types";
 
 // These values end up as yt-dlp/ffmpeg arguments and inside ASS files — keep them strict.
@@ -30,6 +30,29 @@ const speed = z.number().refine((v) => (CLIP_SPEEDS as readonly number[]).includ
 const subtitleStyle = z.enum(["classic", "boxed", "karaoke", "popup", "outline", "custom"]);
 const wordAnimation = z.enum(Object.keys(WORD_ANIMATIONS) as [WordAnimation, ...WordAnimation[]]);
 const wordPosition = z.enum(Object.keys(WORD_POSITIONS) as [WordPosition, ...WordPosition[]]);
+
+// Text layers end up in an ASS file: overlayAss() strips markup, every number is bounded here.
+const textLayer = z.object({
+  id: z.string().regex(/^[A-Za-z0-9-]{1,40}$/),
+  role: z.enum(["source", "headline", "text"]),
+  text: z.string().max(TEXT_LIMITS.chars).regex(/^(?:[^\p{Cc}]|\n)*$/u, "Text can't contain control characters"),
+  slot: z.enum(["custom", ...Object.keys(TEXT_SLOTS)] as ["custom", ...TextSlot[]]),
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  align: z.number().int().min(1).max(9),
+  style: z.object({
+    font: z.enum(TEXT_FONTS),
+    size: z.number().int().min(16).max(160),
+    color: hex,
+    highlight: hex,
+    outline: z.number().int().min(0).max(10),
+    outlineColor: hex,
+    box: z.union([hex, z.literal("none")]),
+    bold: z.boolean(),
+    uppercase: z.boolean(),
+  }),
+});
+const texts = z.array(textLayer).max(TEXT_LIMITS.layers, `Up to ${TEXT_LIMITS.layers} texts`);
 
 const banner = z.object({
   ratio: z.enum(Object.keys(BANNER_RATIOS) as [BannerRatio, ...BannerRatio[]]),
@@ -62,13 +85,7 @@ export const clipRequest = z
     customSubtitleConfig: customSubtitleConfig.optional(),
     wordAnimation: wordAnimation.default("none"),
     wordPosition: wordPosition.default("center"),
-    // Burned in through ASS; overlayAss() strips markup, this keeps it short and on one line.
-    overlay: z
-      .object({
-        source: z.string().max(OVERLAY_LIMITS.source).regex(/^[^\p{Cc}]*$/u).default(""),
-        headline: z.string().max(OVERLAY_LIMITS.headline).regex(/^[^\p{Cc}]*$/u).default(""),
-      })
-      .optional(),
+    texts: texts.optional(),
     banner: banner.optional(), // Shorts only; colours end up in the ffmpeg graph
     push: pushSubscription.optional(),
   })
@@ -86,7 +103,8 @@ export const clipPreset = z.object({
   wordAnimation,
   wordPosition,
   banner: banner.nullable(),
-  source: z.boolean(),
+  texts: texts.optional(),
+  source: z.boolean().optional(),
 });
 export const presetQuery = z.object({ name: z.string().max(40) });
 export { MAX_PRESETS };

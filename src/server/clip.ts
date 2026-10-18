@@ -1,7 +1,7 @@
 import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { BANNER_RATIOS, bannerBox, SHORTS_H, SHORTS_W, type Banner } from "$shared/banner";
-import { hasOverlay, overlayAss } from "$shared/overlay";
+import { hasText, legacyTexts, overlayAss } from "$shared/overlay";
 import { srtToAss } from "$shared/subtitle-styles";
 import type { ClipRequest } from "$shared/types";
 import { planCrop, type FaceScan, type FramingStatus } from "$shared/framing";
@@ -32,13 +32,14 @@ export async function processClip(
 
     const hasSubs = req.subtitleLang !== "none" && (await writeSubtitles(workDir, url, req, progress));
 
-    const hasText = hasOverlay(req.overlay);
-    if (hasText) await Bun.write(join(workDir, "overlay.ass"), overlayAss(req.overlay!, req.format === "shorts", req.format === "shorts" ? req.banner : null));
+    const texts = req.texts ?? legacyTexts(req.overlay ?? {});
+    const withText = hasText(texts);
+    if (withText) await Bun.write(join(workDir, "overlay.ass"), overlayAss(texts, req.format === "shorts", req.format === "shorts" ? req.banner : null));
 
     const cropX = req.format === "shorts" ? await shortsCropX(workDir, req, progress, warn) : null;
     progress("Processing video...");
     await mkdir(join(workDir, "frames"));
-    await run(ffmpegArgs(req, cropX, hasSubs, hasText), { timeoutMs: 300_000 + seconds * 4_000, cwd: workDir });
+    await run(ffmpegArgs(req, cropX, hasSubs, withText), { timeoutMs: 300_000 + seconds * 4_000, cwd: workDir });
     await rename(join(workDir, "frames"), join(config.clipsDir, `${jobId}-frames`));
     await rename(join(workDir, "out.mp4"), join(config.clipsDir, outName));
     return outName;
@@ -94,7 +95,7 @@ export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: bool
   const clip: string[] = [];
   // Relative path (cwd = workDir) avoids ffmpeg filter-graph escaping of absolute paths.
   if (hasSubs) clip.push("ass=subs.ass");
-  // Source credit + headline on top of the subtitles; clip only, thumbnail frames stay clean.
+  // Text layers on top of the subtitles; clip only, thumbnail frames stay clean.
   if (hasText) clip.push("ass=overlay.ass");
   if (speed !== 1) clip.push(`setpts=PTS/${speed}`);
   // Thumbnails: YouTube's 1280x720 for landscape; Shorts frames are already 720x1280.
