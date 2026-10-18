@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { CustomSubtitleConfig, SubtitleStyle, WordAnimation, WordPosition } from "$shared/subtitle-styles";
+  import { BANNER_RATIOS, DEFAULT_BANNER, type Banner, type BannerRatio } from "$shared/banner";
   import { CLIP_SPEEDS, type ClipFormat } from "$shared/types";
   import { langLabel } from "../lib/lang";
   import SubtitleStyleSelector from "./SubtitleStyleSelector.svelte";
@@ -20,6 +21,8 @@
     speed: number;
     /** Seconds; positive shows subtitles later. */
     subtitleDelay: number;
+    /** Shorts: gradient background with the video in a box; null = video fills the frame. */
+    banner: Banner | null;
     /** Editor step: format/framing/speed, or subtitles. */
     part: "format" | "subtitles";
   }
@@ -37,6 +40,7 @@
     autoFrameEnabled,
     speed = $bindable(),
     subtitleDelay = $bindable(),
+    banner = $bindable(),
     part,
   }: Props = $props();
 
@@ -46,6 +50,14 @@
   const delayLabel = $derived(`${subtitleDelay > 0 ? "+" : ""}${subtitleDelay.toFixed(1)} s`);
 
   const following = $derived(autoFrameEnabled && autoFrame);
+
+  // Colours survive switching the banner off and on again.
+  let bannerColours = $state({ top: banner?.top ?? DEFAULT_BANNER.top, bottom: banner?.bottom ?? DEFAULT_BANNER.bottom });
+  const pickRatio = (ratio: BannerRatio | null) => (banner = ratio ? { ratio, ...bannerColours } : null);
+  const setColour = (key: "top" | "bottom", value: string) => {
+    bannerColours[key] = value;
+    if (banner) banner = { ...banner, [key]: value };
+  };
 
   const FORMATS = [
     { value: "landscape", label: "Landscape", detail: "1920x1080", shape: "w-7 h-4" },
@@ -101,6 +113,36 @@
       </label>
       {#if following}
         <p class="text-xs text-ink-3">The crop follows the main person as they move and reframes on camera cuts. The server scans the range first; the preview follows faces once that is done.</p>
+      {/if}
+    </div>
+
+    <div class="space-y-2">
+      <span class="block text-xs text-ink-3">Banner background</span>
+      <div class="grid grid-cols-5 gap-1.5">
+        {#each [null, ...Object.keys(BANNER_RATIOS) as BannerRatio[]] as ratio (ratio ?? "off")}
+          {@const on = (banner?.ratio ?? null) === ratio}
+          <button
+            onclick={() => pickRatio(ratio)}
+            aria-pressed={on}
+            class="pick px-1 py-2 text-xs {ratio ? 'font-mono' : ''}"
+            class:pick-on={on}
+            class:text-ink={on}
+            class:text-ink-2={!on}
+          >
+            {ratio ?? "Off"}
+          </button>
+        {/each}
+      </div>
+      {#if banner}
+        <div class="grid grid-cols-2 gap-2">
+          {#each [["top", "Top colour"], ["bottom", "Bottom colour"]] as const as [key, label] (key)}
+            <label class="flex items-center gap-2 text-xs text-ink-2">
+              <input type="color" value={banner[key]} oninput={(e) => setColour(key, e.currentTarget.value)} class="h-9 w-11 shrink-0 cursor-pointer rounded border border-line bg-transparent" />
+              {label}
+            </label>
+          {/each}
+        </div>
+        <p class="text-xs text-ink-3">The video sits in a {banner.ratio} box in the middle; the headline goes on the band above it. Same colour twice = solid.</p>
       {/if}
     </div>
   {/if}

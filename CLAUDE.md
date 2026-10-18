@@ -122,9 +122,20 @@
 - `VideoInfo.channel` = yt-dlp `uploader_id` when it is an `@handle`, else `channel`; prefilled as source per video. Editor step "Text" (`OverlayEditor.svelte`) between Subtitles and Create. Picking a chapter/moment sets the headline to its title until the user types one (`headlineEdited`).
 - Verified: unit tests + real libass render of both formats.
 
+## Banner layout (Shorts, 2026-10-18)
+- `ClipRequest.banner` (`shared/banner.ts`: `{ratio: 16:9|4:3|1:1|4:5, top, bottom}` hex gradient; absent = video fills the frame; ignored for landscape). Video box full width, centred (`bannerBox()`, even sizes), crop width = box ratio (`cropRatio()`), so the face-follow `x` expression (uses `ow`) is unchanged.
+- `bannerFrame()` in `clip.ts`: crop -> scale to box -> `pad` onto 720x1280, then `gradients` (speed=0, `trim=end_frame=1`) cropped into top/bottom bands and `overlay`ed ON the video. Video must stay overlay's MAIN input: with the gradient as main the clip takes its 25 fps. A finished overlay input repeats its last frame. Still one encode; verified 60 fps in = 60 fps out, 720x1280. Thumbnail frames get the banner, not the text.
+- With a banner the headline is bottom-aligned just above the box (`metrics().headlineAbove`, lines grow upwards). Preview: `YouTubePlayer` paints the gradient on the frame and puts the player in an inner box (`16/9 / cropRatio` wide). Controls in `FormatSelector` (Shorts).
+- Needs ffmpeg >= 4.4 (`gradients` filter).
+
+## Clip presets (2026-10-18)
+- `ClipPreset` (`shared/types.ts`): format, autoFrame, speed, subtitles on/off, subtitle style + custom config, word animation/position, banner, source credit on/off. NOT range, crop position, delay, headline (per video). Subtitles on -> keeps the picked language, else the video's first transcript.
+- SQLite `clip_presets` (PK email+name, key = `accountKey(c)`), `GET/PUT/DELETE /api/presets` (same name = replace, max `MAX_PRESETS` 20), validated by `clipPreset` zod on write AND read (stale rows skipped). Store `lib/presets.svelte.ts`, UI `ClipPresets.svelte`: apply list at top of the Format step, save/delete on the Create step.
+- Verified: API with curl, editor with Playwright (AUTH=off) incl. banner preview and applying a preset.
+
 ## Step-by-step UI (2026-10-17)
 - `Steps.svelte` = clickable step indicator. Editor (`App.svelte`, after a video loads): Range -> Format -> Subtitles -> Create (summary with Edit links + `ClipButton`); sticky bottom bar Previous / Next. Player stays visible on every step (all of them preview in it). `FormatSelector` has `part: "format" | "subtitles"`. `editorStep` resets per video.
-- Editor steps now: Range -> Format -> Subtitles -> Text -> Create.
+- Editor steps now: Range -> Format -> Subtitles -> Text -> Create. Shared schema pieces (`speed`, `subtitleStyle`, `wordAnimation`, `wordPosition`, `banner`) are consts in `schema.ts`, reused by `clipRequest` and `clipPreset`.
 - Clip page (`ClipDetail`): Result -> Caption (AI or upload on) -> Thumbnail -> Upload (upload on); inactive steps are HIDDEN, not unmounted, so typed captions and the picked thumbnail frame/text survive switching. Step resets when another clip opens.
 - Verified with Playwright (chromium from `~/.cache/ms-playwright`, playwright-core installed in the scratchpad only) at 390x844 against an AUTH=off test server.
 

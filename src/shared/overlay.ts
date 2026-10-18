@@ -1,3 +1,4 @@
+import { bannerBox, SHORTS_H, type Banner } from "./banner";
 import { ASS_TO_CSS_SIZE } from "./subtitle-styles";
 
 /**
@@ -36,19 +37,23 @@ export function headlineParts(text: string): { text: string; highlight: boolean 
   return parts;
 }
 
-/** Sizes and margins in ASS PlayRes pixels (1080x1920 Shorts, 1920x1080 landscape). Export AND preview. */
-function metrics(isShorts: boolean) {
-  return isShorts
-    ? { width: 1080, height: 1920, sourceSize: 34, headlineSize: 66, edge: 48, headlineTop: 130, headlineSide: 70 }
-    : { width: 1920, height: 1080, sourceSize: 28, headlineSize: 50, edge: 36, headlineTop: 90, headlineSide: 220 };
+/**
+ * Sizes and margins in ASS PlayRes pixels (1080x1920 Shorts, 1920x1080 landscape). Export AND preview.
+ * With a banner the headline sits on the band, its last line `headlineAbove` px above the video box
+ * (bottom aligned, so extra lines grow upwards instead of into the video).
+ */
+function metrics(isShorts: boolean, banner?: Banner | null) {
+  if (!isShorts) return { width: 1920, height: 1080, sourceSize: 28, headlineSize: 50, edge: 36, headlineTop: 90, headlineSide: 220, headlineAbove: null };
+  const above = banner ? 1920 - bannerBox(banner.ratio).y * (1920 / SHORTS_H) + 36 : null;
+  return { width: 1080, height: 1920, sourceSize: 34, headlineSize: 66, edge: 48, headlineTop: 130, headlineSide: 70, headlineAbove: above };
 }
 
 /** ASS colour &H00BBGGRR from #RRGGBB. */
 const assColour = (hex: string) => `&H00${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}`.toUpperCase();
 
 /** Full ASS file for the overlay, burned with a second `ass` filter after the subtitles. */
-export function overlayAss(overlay: ClipOverlay, isShorts: boolean): string {
-  const m = metrics(isShorts);
+export function overlayAss(overlay: ClipOverlay, isShorts: boolean, banner?: Banner | null): string {
+  const m = metrics(isShorts, banner);
   const source = overlayText(overlay.source);
   // Upper case BEFORE tags are added, like srtToAss: ASS tags are case sensitive.
   const headline = headlineParts(overlayText(overlay.headline).toUpperCase())
@@ -68,7 +73,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Source,Arial,${m.sourceSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,2,1,9,${m.edge},${m.edge},${m.edge},1
-Style: Headline,Arial,${m.headlineSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,4,2,8,${m.headlineSide},${m.headlineSide},${m.headlineTop},1
+Style: Headline,Arial,${m.headlineSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,4,2,${m.headlineAbove === null ? 8 : 2},${m.headlineSide},${m.headlineSide},${m.headlineAbove ?? m.headlineTop},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -78,12 +83,17 @@ ${source ? line("Source", source) : ""}${headline ? line("Headline", headline) :
 export const hasOverlay = (overlay?: ClipOverlay) => !!overlay && !!(overlayText(overlay.source) || overlayText(overlay.headline));
 
 /** CSS for the editor preview, from the same numbers as overlayAss (container must be `container-type: size`). */
-export function overlayPreviewLayout(isShorts: boolean) {
-  const m = metrics(isShorts);
+export function overlayPreviewLayout(isShorts: boolean, banner?: Banner | null) {
+  const m = metrics(isShorts, banner);
   const cqh = (px: number) => `${(px * ASS_TO_CSS_SIZE / m.height) * 100}cqh`;
   const pct = (px: number, of: number) => `${(px / of) * 100}%`;
   return {
     source: { fontSize: cqh(m.sourceSize), top: pct(m.edge, m.height), right: pct(m.edge, m.width) },
-    headline: { fontSize: cqh(m.headlineSize), top: pct(m.headlineTop, m.height), side: pct(m.headlineSide, m.width) },
+    headline: {
+      fontSize: cqh(m.headlineSize),
+      top: m.headlineAbove === null ? pct(m.headlineTop, m.height) : undefined,
+      bottom: m.headlineAbove === null ? undefined : pct(m.headlineAbove, m.height),
+      side: pct(m.headlineSide, m.width),
+    },
   };
 }

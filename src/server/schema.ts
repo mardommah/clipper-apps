@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { WORD_ANIMATIONS, WORD_POSITIONS, type WordAnimation, type WordPosition } from "$shared/subtitle-styles";
+import { BANNER_RATIOS, type BannerRatio } from "$shared/banner";
 import { OVERLAY_LIMITS } from "$shared/overlay";
-import { CLIP_SPEEDS, TRENDING_CATEGORIES, type TrendingCategory } from "$shared/types";
+import { CLIP_SPEEDS, MAX_PRESETS, TRENDING_CATEGORIES, type TrendingCategory } from "$shared/types";
 
 // These values end up as yt-dlp/ffmpeg arguments and inside ASS files — keep them strict.
 export const videoId = z.string().regex(/^[A-Za-z0-9_-]{11}$/, "Invalid videoId");
@@ -24,6 +25,18 @@ export const customSubtitleConfig = z.object({
   textTransform: z.enum(["none", "uppercase"]),
 });
 
+// Ends up in ffmpeg filter strings: only the fixed steps.
+const speed = z.number().refine((v) => (CLIP_SPEEDS as readonly number[]).includes(v), "Unsupported speed");
+const subtitleStyle = z.enum(["classic", "boxed", "karaoke", "popup", "outline", "custom"]);
+const wordAnimation = z.enum(Object.keys(WORD_ANIMATIONS) as [WordAnimation, ...WordAnimation[]]);
+const wordPosition = z.enum(Object.keys(WORD_POSITIONS) as [WordPosition, ...WordPosition[]]);
+
+const banner = z.object({
+  ratio: z.enum(Object.keys(BANNER_RATIOS) as [BannerRatio, ...BannerRatio[]]),
+  top: hex,
+  bottom: hex,
+});
+
 // The server POSTs to this endpoint, so only real browser push services are allowed
 // (otherwise it's an SSRF hole into the LAN).
 const PUSH_HOSTS =
@@ -44,12 +57,11 @@ export const clipRequest = z
     autoFrame: z.boolean().default(false),
     subtitleLang: z.union([lang, z.literal("none")]).default("none"),
     subtitleDelay: z.number().min(-10).max(10).default(0),
-    // Ends up in ffmpeg filter strings: only the fixed steps.
-    speed: z.number().refine((v) => (CLIP_SPEEDS as readonly number[]).includes(v), "Unsupported speed").default(1),
-    subtitleStyle: z.enum(["classic", "boxed", "karaoke", "popup", "outline", "custom"]).default("karaoke"),
+    speed: speed.default(1),
+    subtitleStyle: subtitleStyle.default("karaoke"),
     customSubtitleConfig: customSubtitleConfig.optional(),
-    wordAnimation: z.enum(Object.keys(WORD_ANIMATIONS) as [WordAnimation, ...WordAnimation[]]).default("none"),
-    wordPosition: z.enum(Object.keys(WORD_POSITIONS) as [WordPosition, ...WordPosition[]]).default("center"),
+    wordAnimation: wordAnimation.default("none"),
+    wordPosition: wordPosition.default("center"),
     // Burned in through ASS; overlayAss() strips markup, this keeps it short and on one line.
     overlay: z
       .object({
@@ -57,10 +69,27 @@ export const clipRequest = z
         headline: z.string().max(OVERLAY_LIMITS.headline).regex(/^[^\p{Cc}]*$/u).default(""),
       })
       .optional(),
+    banner: banner.optional(), // Shorts only; colours end up in the ffmpeg graph
     push: pushSubscription.optional(),
   })
   .refine((r) => r.endTime > r.startTime, "End time must be greater than start time")
   .refine((r) => r.endTime - r.startTime <= 600, "Clip duration cannot exceed 10 minutes");
+
+export const clipPreset = z.object({
+  name: z.string().trim().min(1, "Name the preset").max(40).regex(/^[^\p{Cc}]*$/u),
+  format: z.enum(["landscape", "shorts"]),
+  autoFrame: z.boolean(),
+  speed,
+  subtitles: z.boolean(),
+  subtitleStyle,
+  customSubtitleConfig,
+  wordAnimation,
+  wordPosition,
+  banner: banner.nullable(),
+  source: z.boolean(),
+});
+export const presetQuery = z.object({ name: z.string().max(40) });
+export { MAX_PRESETS };
 
 export const videoQuery = z.object({ videoId });
 // Same range rules as a clip: this downloads and scans the range.

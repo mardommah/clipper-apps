@@ -1,7 +1,7 @@
 import type { FramingStatus } from "$shared/framing";
 import type { CustomSubtitleConfig } from "$shared/subtitle-styles";
 import type { ViralMoment } from "$shared/transcript-analyzer";
-import type { ClipMetadata, ClipRequest, JobView, TrendingCategory, TrendingVideo, UploadStatus, VideoInfo, YoutubePrivacy } from "$shared/types";
+import type { ClipMetadata, ClipPreset, ClipRequest, JobView, TrendingCategory, TrendingVideo, UploadStatus, VideoInfo, YoutubePrivacy } from "$shared/types";
 
 export type AiStatus =
   | { status: "pending" }
@@ -66,6 +66,18 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ config }),
     }),
+
+  presets: () => request<{ presets: ClipPreset[] }>("/api/presets"),
+
+  savePreset: (preset: ClipPreset) =>
+    request<{ presets: ClipPreset[] }>("/api/presets", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(preset),
+    }),
+
+  deletePreset: (name: string) =>
+    request<{ presets: ClipPreset[] }>(`/api/presets?name=${encodeURIComponent(name)}`, { method: "DELETE" }),
 
   /** One-shot job read. null only on a real 404 (expired); throws on anything else (server down, 5xx). */
   job: async (id: string): Promise<JobView | null> => {

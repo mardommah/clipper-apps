@@ -1,12 +1,14 @@
 <script lang="ts">
   import { DEFAULT_CUSTOM_CONFIG, type CustomSubtitleConfig, type SubtitleStyle, type WordAnimation, type WordPosition } from "$shared/subtitle-styles";
+  import type { Banner } from "$shared/banner";
   import { sourceCredit, type ClipOverlay } from "$shared/overlay";
   import { loadSavedStyle } from "./lib/subtitle-style.svelte";
   import { findMoments } from "$shared/moments";
   import type { ViralMoment } from "$shared/transcript-analyzer";
-  import type { ClipFormat, SessionUser, VideoInfo } from "$shared/types";
+  import type { ClipFormat, ClipPreset, SessionUser, VideoInfo } from "$shared/types";
   import { extractVideoId, formatTime } from "$shared/youtube";
   import Account from "./components/Account.svelte";
+  import ClipPresets from "./components/ClipPresets.svelte";
   import ClipButton from "./components/ClipButton.svelte";
   import ClipDetail from "./components/ClipDetail.svelte";
   import FormatSelector from "./components/FormatSelector.svelte";
@@ -22,6 +24,7 @@
   import { BUILD_ID } from "$shared/build";
   import { api } from "./lib/api";
   import { clips } from "./lib/clips.svelte";
+  import { loadPresets, presets } from "./lib/presets.svelte";
 
   // null when the server runs with AUTH=off.
   let { user }: { user: SessionUser | null } = $props();
@@ -65,6 +68,7 @@
   let customConfig = $state<CustomSubtitleConfig>({ ...DEFAULT_CUSTOM_CONFIG });
   let wordAnimation = $state<WordAnimation>("none");
   let wordPosition = $state<WordPosition>("center");
+  let banner = $state<Banner | null>(null);
   let overlay = $state<ClipOverlay>({ source: "", headline: "" });
   /** Title of the last picked chapter/moment; becomes the headline until the user types one. */
   let momentTitle = $state("");
@@ -104,6 +108,23 @@
     customConfig = { ...DEFAULT_CUSTOM_CONFIG, ...saved };
     subtitleStyle = "custom";
   });
+
+  loadPresets();
+
+  /** Settings a preset saves; range, crop position, delay and headline stay per video. */
+  const presetSettings = $derived<Omit<ClipPreset, "name">>({
+    format, autoFrame, speed, subtitles: subtitleLang !== "none", subtitleStyle, customSubtitleConfig: customConfig,
+    wordAnimation, wordPosition, banner, source: overlay.source.trim() !== "",
+  });
+
+  function applyPreset(p: ClipPreset) {
+    ({ format, autoFrame, speed, subtitleStyle, wordAnimation, wordPosition, banner } = p);
+    customConfig = { ...p.customSubtitleConfig };
+    // Languages are per video: keep the picked one, else the first transcript this video has.
+    if (!p.subtitles) subtitleLang = "none";
+    else if (subtitleLang === "none") subtitleLang = info?.downloadedSubtitles[0] ?? info?.subtitleLanguages[0] ?? "none";
+    overlay.source = p.source ? sourceCredit(info?.channel ?? "") : "";
+  }
 
   api.features().then(
     (f) => {
@@ -245,7 +266,7 @@
   /** "Create" step: [label, value, step to edit it]. */
   const summary = $derived<[string, string, number][]>([
     ["Range", rangeLabel, 0],
-    ["Format", format === "shorts" ? "Shorts 720x1280" : "Landscape 1920x1080", 1],
+    ["Format", format === "shorts" ? `Shorts 720x1280${banner ? `, banner ${banner.ratio}` : ""}` : "Landscape 1920x1080", 1],
     ...(format === "shorts" ? [["Framing", autoFrameEnabled && autoFrame ? "Follow faces" : `Manual, ${Math.round(cropX * 100)}%`, 1] as [string, string, number]] : []),
     ["Speed", `${speed}x`, 1],
     ["Subtitles", subtitleLang === "none" ? "None" : `${subtitleLang}, ${subtitleStyle}${wordAnimation === "none" ? "" : `, word by word (${wordAnimation}, ${wordPosition})`}`, 2],
@@ -354,7 +375,7 @@
               <!-- The player stays on every step: range, framing and subtitles all preview in it. -->
               <div class="min-w-0 space-y-5">
                 {#if info?.title}<h2 class="truncate text-[15px] font-medium text-ink">{info.title}</h2>{/if}
-                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} {wordAnimation} {wordPosition} {overlay} following={autoFrameEnabled && autoFrame} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
+                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} {wordAnimation} {wordPosition} {overlay} banner={format === "shorts" ? banner : null} following={autoFrameEnabled && autoFrame} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
                 {#if duration > 0 && editorStep === 0}
                   <section class="border-b border-line pb-5">
                     <div class="mb-3 flex items-center justify-between gap-3"><h3 class="panel-label">Clip range</h3><span class="font-mono text-xs text-ink-2">{rangeLabel}</span></div>
@@ -377,7 +398,10 @@
                 {:else if editorStep === 1 || editorStep === 2}
                   <section>
                     <h3 class="panel-label mb-3">{editorStep === 1 ? "Format and framing" : "Subtitles"}</h3>
-                    <FormatSelector part={editorStep === 1 ? "format" : "subtitles"} bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig bind:wordAnimation bind:wordPosition bind:cropX bind:autoFrame bind:speed bind:subtitleDelay {autoFrameEnabled} availableLanguages={info?.subtitleLanguages ?? []} />
+                    {#if editorStep === 1 && presets.list.length}
+                      <div class="mb-5 border-b border-line pb-5"><h4 class="mb-2 text-xs text-ink-3">Start from a preset</h4><ClipPresets mode="apply" current={presetSettings} onapply={applyPreset} /></div>
+                    {/if}
+                    <FormatSelector part={editorStep === 1 ? "format" : "subtitles"} bind:banner bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig bind:wordAnimation bind:wordPosition bind:cropX bind:autoFrame bind:speed bind:subtitleDelay {autoFrameEnabled} availableLanguages={info?.subtitleLanguages ?? []} />
                   </section>
                 {:else if editorStep === 3}
                   <section>
@@ -396,6 +420,10 @@
                       {/each}
                     </dl>
                   </section>
+                  <section class="card p-4">
+                    <h3 class="panel-label mb-3">Presets</h3>
+                    <ClipPresets mode="save" current={presetSettings} onapply={applyPreset} />
+                  </section>
                 {/if}
               </aside>
             </div>
@@ -410,7 +438,7 @@
             {#if editorStep < lastStep}
               <button onclick={() => (editorStep += 1)} class="btn btn-primary ml-auto flex-1 sm:w-auto sm:min-w-[200px] sm:flex-none">Next: {EDITOR_STEPS[editorStep + 1].label}</button>
             {:else}
-              <ClipButton class="ml-auto flex-1 sm:w-auto sm:min-w-[260px] sm:flex-none" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, speed, subtitleDelay, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig, wordAnimation, wordPosition, overlay }} />
+              <ClipButton class="ml-auto flex-1 sm:w-auto sm:min-w-[260px] sm:flex-none" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, speed, subtitleDelay, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig, wordAnimation, wordPosition, overlay, banner: format === "shorts" && banner ? banner : undefined }} />
             {/if}
           </div>
         </div>

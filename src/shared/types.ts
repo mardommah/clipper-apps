@@ -1,3 +1,4 @@
+import type { Banner } from "./banner";
 import type { ClipOverlay } from "./overlay";
 import type { CustomSubtitleConfig, SubtitleStyle, WordAnimation, WordPosition } from "./subtitle-styles";
 
@@ -28,7 +29,32 @@ export interface ClipRequest {
   wordPosition?: WordPosition;
   /** Source credit + headline burned over the clip. Optional for older queued jobs. */
   overlay?: ClipOverlay;
+  /** Shorts only: gradient background with the video in a box of this ratio. Absent = video fills the frame. */
+  banner?: Banner;
 }
+
+/**
+ * Saved clip settings ("preset"), per account: everything that is a style choice rather than
+ * about one video. Range, crop position, subtitle delay and headline stay per video.
+ */
+export interface ClipPreset {
+  name: string;
+  format: ClipFormat;
+  autoFrame: boolean;
+  speed: number;
+  /** Turn subtitles on (first available language) when applied. */
+  subtitles: boolean;
+  subtitleStyle: SubtitleStyle;
+  customSubtitleConfig: CustomSubtitleConfig;
+  wordAnimation: WordAnimation;
+  wordPosition: WordPosition;
+  /** Shorts banner layout, null = video fills the frame. */
+  banner: Banner | null;
+  /** Show the "Source: YT/@channel" credit. */
+  source: boolean;
+}
+
+export const MAX_PRESETS = 20;
 
 export type JobStatus = "queued" | "processing" | "done" | "error";
 

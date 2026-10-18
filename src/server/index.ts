@@ -21,6 +21,9 @@ import {
   jobQuery,
   srtQuery,
   subtitleStyleBody,
+  clipPreset,
+  presetQuery,
+  MAX_PRESETS,
   trendingQuery,
   uploadQuery,
   videoQuery,
@@ -47,6 +50,22 @@ const settings = {
      ON CONFLICT (email) DO UPDATE SET custom_subtitle = excluded.custom_subtitle, updated_at = excluded.updated_at`
   ),
 };
+
+const presets = {
+  list: db.query<{ config: string }, { email: string }>("SELECT config FROM clip_presets WHERE email = $email ORDER BY name"),
+  count: db.query<{ n: number }, { email: string; name: string }>("SELECT COUNT(*) AS n FROM clip_presets WHERE email = $email AND name != $name"),
+  put: db.query(
+    `INSERT INTO clip_presets (email, name, config, updated_at) VALUES ($email, $name, $config, $now)
+     ON CONFLICT (email, name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`
+  ),
+  delete: db.query("DELETE FROM clip_presets WHERE email = $email AND name = $name"),
+};
+// Re-validated on read like the subtitle style: rows from an older schema are skipped, not sent to ffmpeg.
+const listPresets = (email: string) =>
+  presets.list.all({ email }).flatMap((row) => {
+    const parsed = clipPreset.safeParse(JSON.parse(row.config));
+    return parsed.success ? [parsed.data] : [];
+  });
 
 const api = new Hono()
   .get("/video-info", zValidator("query", videoQuery, onInvalid), async (c) => {
@@ -145,6 +164,21 @@ const api = new Hono()
     const { config } = c.req.valid("json");
     settings.put.run({ email: accountKey(c), config: JSON.stringify(config), now: Date.now() });
     return c.json({ config });
+  })
+  // Saved clip presets, per account; saving under an existing name replaces it.
+  .get("/presets", (c) => c.json({ presets: listPresets(accountKey(c)) }))
+  .put("/presets", zValidator("json", clipPreset, onInvalid), (c) => {
+    const preset = c.req.valid("json");
+    const email = accountKey(c);
+    if (presets.count.get({ email, name: preset.name })!.n >= MAX_PRESETS)
+      return c.json({ error: `Up to ${MAX_PRESETS} presets. Delete one first.` }, 400);
+    presets.put.run({ email, name: preset.name, config: JSON.stringify(preset), now: Date.now() });
+    return c.json({ presets: listPresets(email) });
+  })
+  .delete("/presets", zValidator("query", presetQuery, onInvalid), (c) => {
+    const email = accountKey(c);
+    presets.delete.run({ email, name: c.req.valid("query").name });
+    return c.json({ presets: listPresets(email) });
   })
   // YouTube upload: connect/callback/disconnect, then upload per finished clip (title etc. from /clip-metadata).
   .route("/youtube", youtubeOauth)

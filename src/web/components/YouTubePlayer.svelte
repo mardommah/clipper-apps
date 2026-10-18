@@ -1,6 +1,7 @@
 <script lang="ts">
   import { SUBTITLE_STYLES, customConfigToPreview, endAtNextStart, subtitlePreviewLayout, type CustomSubtitleConfig, type SubtitleStyle, type WordAnimation, type WordPosition } from "$shared/subtitle-styles";
   import { HEADLINE_HIGHLIGHT, headlineParts, overlayPreviewLayout, overlayText, type ClipOverlay } from "$shared/overlay";
+  import { bannerBox, cropRatio, SHORTS_H, type Banner } from "$shared/banner";
   import { centerAt, planCrop, type FaceScan } from "$shared/framing";
   import { parseSrt, type TranscriptLine } from "$shared/transcript-analyzer";
   import type { ClipFormat } from "$shared/types";
@@ -28,13 +29,15 @@
     wordPosition: WordPosition;
     /** Source credit + headline, burned over the whole clip. */
     overlay: ClipOverlay;
+    /** Shorts banner layout, null = video fills the frame. */
+    banner: Banner | null;
     /** Shorts + Follow faces: the crop is decided while rendering, the preview only has the fallback. */
     following?: boolean;
     onready?: (duration: number) => void;
     ontimeupdate?: (time: number) => void;
   }
 
-  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, wordAnimation, wordPosition, overlay, following = false, onready, ontimeupdate }: Props = $props();
+  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, wordAnimation, wordPosition, overlay, banner, following = false, onready, ontimeupdate }: Props = $props();
 
   let playerError = $state("");
   let playing = $state(false);
@@ -85,13 +88,16 @@
     return () => clearTimeout(timer);
   });
 
-  // The 16:9 player is 316.05% of the 9:16 window wide; slide it so the window matches the server crop.
-  const SHORTS_SCALE = 3.1605;
+  // The 16:9 player is wider than the crop window (316.05% for 9:16, 177.8% for a 1:1 banner box);
+  // slide it so the window matches the server crop.
+  const shortsScale = $derived(16 / 9 / cropRatio(banner));
   const playerLeft = $derived.by(() => {
-    const half = 0.5 / SHORTS_SCALE;
-    return `${(0.5 - Math.min(1 - half, Math.max(half, center)) * SHORTS_SCALE) * 100}%`;
+    const half = 0.5 / shortsScale;
+    return `${(0.5 - Math.min(1 - half, Math.max(half, center)) * shortsScale) * 100}%`;
   });
-  const textLayout = $derived(overlayPreviewLayout(format === "shorts"));
+  // Banner: the crop window is a box on the 9:16 frame, the rest is the gradient (as bannerFrame()).
+  const box = $derived(banner ? bannerBox(banner.ratio) : null);
+  const textLayout = $derived(overlayPreviewLayout(format === "shorts", banner));
   const source = $derived(overlayText(overlay.source));
   const headline = $derived(headlineParts(overlayText(overlay.headline).toUpperCase()));
   const layout = $derived(subtitlePreviewLayout(subtitleStyle, format === "shorts", customConfig, wordAnimation, wordPosition));
@@ -209,14 +215,17 @@
 <div
   class="relative mx-auto w-full overflow-hidden rounded-[10px] bg-black {format === 'shorts' ? 'aspect-[9/16] max-w-[360px]' : 'aspect-video'}"
   style:container-type="size"
+  style:background={banner ? `linear-gradient(${banner.top}, ${banner.bottom})` : undefined}
 >
-  <div bind:this={container} class={format === "shorts" ? "absolute inset-y-0 w-[316.05%]" : "absolute inset-0"} style:left={format === "shorts" ? playerLeft : undefined} style:transition={plan ? "left 100ms linear" : undefined}></div>
+  <div class="absolute inset-x-0 overflow-hidden" style:top={box ? `${(box.y / SHORTS_H) * 100}%` : "0"} style:height={box ? `${(box.h / SHORTS_H) * 100}%` : "100%"}>
+    <div bind:this={container} class="absolute inset-y-0 {format === 'shorts' ? '' : 'inset-x-0'}" style:width={format === "shorts" ? `${shortsScale * 100}%` : undefined} style:left={format === "shorts" ? playerLeft : undefined} style:transition={plan ? "left 100ms linear" : undefined}></div>
+  </div>
   <!-- Same numbers as overlayAss(); outline drawn under the fill like libass. -->
   {#if source}
     <span class="pointer-events-none absolute z-10 font-bold whitespace-nowrap text-white [-webkit-text-stroke:0.12em_#000] [paint-order:stroke_fill]" style:font-family="Arial, 'Liberation Sans', sans-serif" style:font-size={textLayout.source.fontSize} style:top={textLayout.source.top} style:right={textLayout.source.right}>{source}</span>
   {/if}
   {#if headline.length}
-    <p class="pointer-events-none absolute z-10 text-center leading-tight font-bold text-white [-webkit-text-stroke:0.12em_#000] [paint-order:stroke_fill]" style:font-family="Arial, 'Liberation Sans', sans-serif" style:font-size={textLayout.headline.fontSize} style:top={textLayout.headline.top} style:left={textLayout.headline.side} style:right={textLayout.headline.side}>
+    <p class="pointer-events-none absolute z-10 text-center leading-tight font-bold text-white [-webkit-text-stroke:0.12em_#000] [paint-order:stroke_fill]" style:font-family="Arial, 'Liberation Sans', sans-serif" style:font-size={textLayout.headline.fontSize} style:top={textLayout.headline.top} style:bottom={textLayout.headline.bottom} style:left={textLayout.headline.side} style:right={textLayout.headline.side}>
       {#each headline as part, i (i)}<span style:color={part.highlight ? HEADLINE_HIGHLIGHT : undefined}>{part.text}</span>{/each}
     </p>
   {/if}

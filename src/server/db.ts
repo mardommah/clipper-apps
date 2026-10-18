@@ -46,6 +46,17 @@ db.run(`
   )
 `);
 
+// Saved clip presets (ClipPreset JSON, validated on write and read). Key as user_settings.
+db.run(`
+  CREATE TABLE IF NOT EXISTS clip_presets (
+    email      TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    config     TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (email, name)
+  )
+`);
+
 // AI results outlive the 6h subtitle cache: re-analysing a video must not cost tokens again.
 db.run(`
   CREATE TABLE IF NOT EXISTS ai_moments (

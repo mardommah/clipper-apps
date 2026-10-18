@@ -1,5 +1,6 @@
 import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
+import { BANNER_RATIOS, bannerBox, SHORTS_H, SHORTS_W, type Banner } from "$shared/banner";
 import { hasOverlay, overlayAss } from "$shared/overlay";
 import { srtToAss } from "$shared/subtitle-styles";
 import type { ClipRequest } from "$shared/types";
@@ -32,7 +33,7 @@ export async function processClip(
     const hasSubs = req.subtitleLang !== "none" && (await writeSubtitles(workDir, url, req, progress));
 
     const hasText = hasOverlay(req.overlay);
-    if (hasText) await Bun.write(join(workDir, "overlay.ass"), overlayAss(req.overlay!, req.format === "shorts"));
+    if (hasText) await Bun.write(join(workDir, "overlay.ass"), overlayAss(req.overlay!, req.format === "shorts", req.format === "shorts" ? req.banner : null));
 
     const cropX = req.format === "shorts" ? await shortsCropX(workDir, req, progress, warn) : null;
     progress("Processing video...");
@@ -84,10 +85,12 @@ export const frameEvery = (req: Segment) => Math.max(1, Math.ceil((req.endTime -
  */
 export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: boolean, hasText = false): string[] {
   const speed = req.speed ?? 1;
-  const frame: string[] = [];
   // 720x1280, not 1080x1920: a 9:16 crop of 1080p is only 608 px wide, so 1080 wide added ~2.25x
   // the pixels to encode and no detail. ASS PlayRes is virtual, libass scales it to the frame.
-  if (cropX !== null) frame.push(`crop=ih*9/16:ih:'${cropX}':0`, "scale=720:1280");
+  const frame =
+    cropX === null ? "[0:v]" :
+    req.banner ? bannerFrame(req.banner, cropX) :
+    `[0:v]crop=ih*9/16:ih:'${cropX}':0,scale=${SHORTS_W}:${SHORTS_H},`;
   const clip: string[] = [];
   // Relative path (cwd = workDir) avoids ffmpeg filter-graph escaping of absolute paths.
   if (hasSubs) clip.push("ass=subs.ass");
@@ -96,7 +99,7 @@ export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: bool
   if (speed !== 1) clip.push(`setpts=PTS/${speed}`);
   // Thumbnails: YouTube's 1280x720 for landscape; Shorts frames are already 720x1280.
   const thumb = [`fps=1/${frameEvery(req)}`, ...(cropX === null ? ["scale=1280:-2"] : [])];
-  const graph = `[0:v]${[...frame, "split=2"].join(",")}[clip][thumb];[clip]${clip.join(",") || "null"}[v];[thumb]${thumb.join(",")}[t]`;
+  const graph = `${frame}split=2[clip][thumb];[clip]${clip.join(",") || "null"}[v];[thumb]${thumb.join(",")}[t]`;
 
   return [
     "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -111,6 +114,28 @@ export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: bool
     "out.mp4",
     "-map", "[t]", "-q:v", "3", "frames/%03d.jpg",
   ];
+}
+
+/**
+ * Banner layout, ending in an open chain for split=2. The video box is padded onto the 720x1280
+ * canvas and the gradient bands are laid over it above and below: the video stays the main input
+ * of overlay, so the clip keeps its frame rate. The gradient is drawn once (speed=0, one frame);
+ * overlay repeats an ended input's last frame. Crop width = box ratio, so the face-follow `x`
+ * expression (in `ow`) works unchanged.
+ */
+function bannerFrame(banner: Banner, cropX: string): string {
+  const [rw, rh] = BANNER_RATIOS[banner.ratio];
+  const box = bannerBox(banner.ratio);
+  const below = box.y + box.h;
+  const colour = (hex: string) => `0x${hex.slice(1)}`;
+  return [
+    `[0:v]crop=ih*${rw}/${rh}:ih:'${cropX}':0,scale=${box.w}:${box.h},pad=${SHORTS_W}:${SHORTS_H}:0:${box.y}[box]`,
+    `gradients=s=${SHORTS_W}x${SHORTS_H}:c0=${colour(banner.top)}:c1=${colour(banner.bottom)}:x0=0:y0=0:x1=0:y1=${SHORTS_H}:speed=0,trim=end_frame=1,split=2[bgt][bgb]`,
+    `[bgt]crop=${SHORTS_W}:${box.y}:0:0[top]`,
+    `[bgb]crop=${SHORTS_W}:${SHORTS_H - below}:0:${below}[bottom]`,
+    `[box][top]overlay=0:0[boxtop]`,
+    `[boxtop][bottom]overlay=0:${below},`,
+  ].join(";");
 }
 
 /** Saved thumbnail frames of a finished clip, with their time (seconds into the clip's source). */
