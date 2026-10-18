@@ -115,8 +115,16 @@
 - Text defaults to `clip.meta.title` until typed; "Suggest text with AI" (`POST /api/thumbnail-text`, `thumbnailTexts()`: 4 options, 2-5 words, <=32 chars, cleaned by `toThumbnailTexts`) shown as chips. Top/bottom, 3 colors, shade, auto-shrink to <=3 lines, JPG download. Not sent to YouTube (custom thumbnails need `youtube.force-ssl` + verified channel).
 - **Per-clip AI cache** (`clip_ai` table, PK job_id+kind `metadata|thumbnail`, pruned at 2x clip TTL): `cachedForClip()` in `ai.ts`. First "Suggest" reads the cache (0 tokens, also from another device), "Suggest again" sends `fresh: true`. Replies carry `cached`. Per-clip tasks share `clipContext()` (clip transcript + title, fenced) and `clipTask()` (45 s per provider, max 2 concurrent).
 
+## Text on video: source credit + headline (2026-10-18)
+- `ClipRequest.overlay` (`shared/overlay.ts` `ClipOverlay {source, headline}`, optional for old jobs; empty field = left out). News-clip style: "Source: YT/@handle" top right (Alignment 9), headline top centre (Alignment 8, upper case, `*word*` = yellow `HEADLINE_HIGHLIGHT`, `headlineParts()`).
+- Own ASS file: `overlayAss()` -> `overlay.ass`, second `ass=overlay.ass` filter after `ass=subs.ass`, before `setpts`, clip branch only (thumbnail frames stay clean). Works without subtitles. Fixed sizes in `metrics()` shared with `overlayPreviewLayout()` (`YouTubePlayer` preview, cqh like subtitles; follow-faces badge moved to bottom right).
+- Text is user-typed: `overlayText()` drops `{...}` blocks, `{}\`, line breaks; schema caps lengths (`OVERLAY_LIMITS`) + no control chars.
+- `VideoInfo.channel` = yt-dlp `uploader_id` when it is an `@handle`, else `channel`; prefilled as source per video. Editor step "Text" (`OverlayEditor.svelte`) between Subtitles and Create. Picking a chapter/moment sets the headline to its title until the user types one (`headlineEdited`).
+- Verified: unit tests + real libass render of both formats.
+
 ## Step-by-step UI (2026-10-17)
 - `Steps.svelte` = clickable step indicator. Editor (`App.svelte`, after a video loads): Range -> Format -> Subtitles -> Create (summary with Edit links + `ClipButton`); sticky bottom bar Previous / Next. Player stays visible on every step (all of them preview in it). `FormatSelector` has `part: "format" | "subtitles"`. `editorStep` resets per video.
+- Editor steps now: Range -> Format -> Subtitles -> Text -> Create.
 - Clip page (`ClipDetail`): Result -> Caption (AI or upload on) -> Thumbnail -> Upload (upload on); inactive steps are HIDDEN, not unmounted, so typed captions and the picked thumbnail frame/text survive switching. Step resets when another clip opens.
 - Verified with Playwright (chromium from `~/.cache/ms-playwright`, playwright-core installed in the scratchpad only) at 390x844 against an AUTH=off test server.
 

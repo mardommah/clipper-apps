@@ -388,7 +388,7 @@ function parseAssStyleParams(styleStr: string): Record<string, string> {
  * same number renders smaller in the clip. Measured with Arial (default of every built-in style):
  * cap height 64 px in libass vs 71.6 px in CSS at size 100. Other fonts differ by a few percent.
  */
-const ASS_TO_CSS_SIZE = 64 / 71.6;
+export const ASS_TO_CSS_SIZE = 64 / 71.6;
 
 /**
  * ASS style settings for export AND preview. Word-by-word captions sit in the middle of the frame

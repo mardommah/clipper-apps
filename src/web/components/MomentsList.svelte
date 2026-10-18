@@ -2,7 +2,7 @@
   import { formatTime } from "$shared/youtube";
   import type { Chapter } from "$shared/types";
 
-  let { chapters, onselect }: { chapters: Chapter[]; onselect: (start: number, end: number) => void } = $props();
+  let { chapters, onselect }: { chapters: Chapter[]; onselect: (start: number, end: number, title: string) => void } = $props();
 </script>
 
 {#if chapters.length === 0}
@@ -13,7 +13,7 @@
 {:else}
   <div class="max-h-80 space-y-2 overflow-y-auto pr-1">
     {#each chapters as chapter, i (i)}
-      <button onclick={() => onselect(chapter.startTime, chapter.endTime)} class="pick w-full p-3 text-left">
+      <button onclick={() => onselect(chapter.startTime, chapter.endTime, chapter.title)} class="pick w-full p-3 text-left">
         <p class="truncate text-sm font-medium text-ink">{chapter.title}</p>
         <p class="mt-1 font-mono text-[11px] text-ink-3">
           {formatTime(chapter.startTime)} - {formatTime(chapter.endTime)} · {formatTime(

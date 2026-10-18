@@ -16,7 +16,7 @@
     aiMeta?: { model: string; createdAt: number; cached: boolean };
     onanalyze: (lang: string | null) => void;
     onanalyzeai: (lang: string, fresh?: boolean) => void;
-    onselect: (start: number, end: number) => void;
+    onselect: (start: number, end: number, title: string) => void;
   }
 
   let {
@@ -112,7 +112,7 @@
   {:else}
     <div class="max-h-[28rem] space-y-2 overflow-y-auto pr-1">
       {#each moments as moment, i (i)}
-        <button onclick={() => onselect(moment.startTime, moment.endTime)} class="pick w-full p-3 text-left">
+        <button onclick={() => onselect(moment.startTime, moment.endTime, moment.title)} class="pick w-full p-3 text-left">
           <div class="flex items-baseline justify-between gap-3">
             <span class="font-mono text-xs text-accent">{formatTime(moment.startTime)}</span>
             <span class="font-mono text-[11px] text-ink-3">{moment.score}</span>

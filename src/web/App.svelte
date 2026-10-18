@@ -1,5 +1,6 @@
 <script lang="ts">
   import { DEFAULT_CUSTOM_CONFIG, type CustomSubtitleConfig, type SubtitleStyle, type WordAnimation, type WordPosition } from "$shared/subtitle-styles";
+  import { sourceCredit, type ClipOverlay } from "$shared/overlay";
   import { loadSavedStyle } from "./lib/subtitle-style.svelte";
   import { findMoments } from "$shared/moments";
   import type { ViralMoment } from "$shared/transcript-analyzer";
@@ -10,6 +11,7 @@
   import ClipDetail from "./components/ClipDetail.svelte";
   import FormatSelector from "./components/FormatSelector.svelte";
   import MomentsList from "./components/MomentsList.svelte";
+  import OverlayEditor from "./components/OverlayEditor.svelte";
   import MyClips from "./components/MyClips.svelte";
   import Spinner from "./components/Spinner.svelte";
   import Steps from "./components/Steps.svelte";
@@ -63,12 +65,17 @@
   let customConfig = $state<CustomSubtitleConfig>({ ...DEFAULT_CUSTOM_CONFIG });
   let wordAnimation = $state<WordAnimation>("none");
   let wordPosition = $state<WordPosition>("center");
+  let overlay = $state<ClipOverlay>({ source: "", headline: "" });
+  /** Title of the last picked chapter/moment; becomes the headline until the user types one. */
+  let momentTitle = $state("");
+  let headlineEdited = $state(false);
 
   let tab = $state<"chapters" | "viral">("chapters");
   const EDITOR_STEPS = [
     { id: "range", label: "Range" },
     { id: "format", label: "Format" },
     { id: "subtitles", label: "Subtitles" },
+    { id: "text", label: "Text" },
     { id: "create", label: "Create" },
   ];
   let editorStep = $state(0);
@@ -133,6 +140,9 @@
     subtitleLang = "none";
     cropX = 0.5;
     subtitleDelay = 0; // caption timing is per video
+    overlay = { source: "", headline: "" };
+    momentTitle = "";
+    headlineEdited = false;
     tab = "chapters";
     editorStep = 0;
     viral = { moments: [], loading: false, error: "" };
@@ -142,6 +152,7 @@
       const result = await api.videoInfo(id);
       if (videoId === id) {
         info = result;
+        overlay.source = sourceCredit(result.channel ?? "");
         // Fallback when the embed can't report a duration (embedding disabled, blocked by an extension).
         if (duration === 0 && result.duration > 0) duration = endTime = result.duration;
         // No chapters → replay data / transcript are the only sources of moments; run right away.
@@ -158,9 +169,11 @@
     }
   }
 
-  function selectRange(start: number, end: number) {
+  function selectRange(start: number, end: number, title: string) {
     startTime = start;
     endTime = end;
+    momentTitle = title;
+    if (!headlineEdited) overlay.headline = title;
   }
 
   /** lang = null → replay heatmap only (video has no transcript). */
@@ -236,6 +249,7 @@
     ...(format === "shorts" ? [["Framing", autoFrameEnabled && autoFrame ? "Follow faces" : `Manual, ${Math.round(cropX * 100)}%`, 1] as [string, string, number]] : []),
     ["Speed", `${speed}x`, 1],
     ["Subtitles", subtitleLang === "none" ? "None" : `${subtitleLang}, ${subtitleStyle}${wordAnimation === "none" ? "" : `, word by word (${wordAnimation}, ${wordPosition})`}`, 2],
+    ["Text", [overlay.source.trim() && "Source credit", overlay.headline.trim() && "Headline"].filter(Boolean).join(" + ") || "None", 3],
   ]);
 
   const tabClass = (active: boolean) =>
@@ -340,7 +354,7 @@
               <!-- The player stays on every step: range, framing and subtitles all preview in it. -->
               <div class="min-w-0 space-y-5">
                 {#if info?.title}<h2 class="truncate text-[15px] font-medium text-ink">{info.title}</h2>{/if}
-                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} {wordAnimation} {wordPosition} following={autoFrameEnabled && autoFrame} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
+                <div class="overflow-hidden rounded-[10px] bg-surface p-2 sm:p-3"><YouTubePlayer {videoId} {startTime} {endTime} {currentTime} {format} {subtitleLang} {subtitleStyle} customConfig={customConfig} {cropX} {speed} {subtitleDelay} {wordAnimation} {wordPosition} {overlay} following={autoFrameEnabled && autoFrame} onready={(d) => (duration = endTime = d)} ontimeupdate={(t) => (currentTime = t)} /></div>
                 {#if duration > 0 && editorStep === 0}
                   <section class="border-b border-line pb-5">
                     <div class="mb-3 flex items-center justify-between gap-3"><h3 class="panel-label">Clip range</h3><span class="font-mono text-xs text-ink-2">{rangeLabel}</span></div>
@@ -364,6 +378,11 @@
                   <section>
                     <h3 class="panel-label mb-3">{editorStep === 1 ? "Format and framing" : "Subtitles"}</h3>
                     <FormatSelector part={editorStep === 1 ? "format" : "subtitles"} bind:format bind:subtitleLang bind:subtitleStyle bind:customConfig bind:wordAnimation bind:wordPosition bind:cropX bind:autoFrame bind:speed bind:subtitleDelay {autoFrameEnabled} availableLanguages={info?.subtitleLanguages ?? []} />
+                  </section>
+                {:else if editorStep === 3}
+                  <section>
+                    <h3 class="panel-label mb-3">Text on video</h3>
+                    <OverlayEditor bind:overlay bind:headlineEdited channel={info?.channel ?? ""} {momentTitle} />
                   </section>
                 {:else}
                   <section class="card p-4">
@@ -391,7 +410,7 @@
             {#if editorStep < lastStep}
               <button onclick={() => (editorStep += 1)} class="btn btn-primary ml-auto flex-1 sm:w-auto sm:min-w-[200px] sm:flex-none">Next: {EDITOR_STEPS[editorStep + 1].label}</button>
             {:else}
-              <ClipButton class="ml-auto flex-1 sm:w-auto sm:min-w-[260px] sm:flex-none" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, speed, subtitleDelay, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig, wordAnimation, wordPosition }} />
+              <ClipButton class="ml-auto flex-1 sm:w-auto sm:min-w-[260px] sm:flex-none" onstarted={(clip) => openClip(clip.id)} request={{ videoId, startTime, endTime, format, cropX, speed, subtitleDelay, autoFrame: autoFrameEnabled && autoFrame, subtitleLang, subtitleStyle, customSubtitleConfig: customConfig, wordAnimation, wordPosition, overlay }} />
             {/if}
           </div>
         </div>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { SUBTITLE_STYLES, customConfigToPreview, endAtNextStart, subtitlePreviewLayout, type CustomSubtitleConfig, type SubtitleStyle, type WordAnimation, type WordPosition } from "$shared/subtitle-styles";
+  import { HEADLINE_HIGHLIGHT, headlineParts, overlayPreviewLayout, overlayText, type ClipOverlay } from "$shared/overlay";
   import { centerAt, planCrop, type FaceScan } from "$shared/framing";
   import { parseSrt, type TranscriptLine } from "$shared/transcript-analyzer";
   import type { ClipFormat } from "$shared/types";
@@ -25,13 +26,15 @@
     subtitleDelay: number;
     wordAnimation: WordAnimation;
     wordPosition: WordPosition;
+    /** Source credit + headline, burned over the whole clip. */
+    overlay: ClipOverlay;
     /** Shorts + Follow faces: the crop is decided while rendering, the preview only has the fallback. */
     following?: boolean;
     onready?: (duration: number) => void;
     ontimeupdate?: (time: number) => void;
   }
 
-  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, wordAnimation, wordPosition, following = false, onready, ontimeupdate }: Props = $props();
+  let { videoId, startTime, endTime, currentTime, format, subtitleLang, subtitleStyle, customConfig, cropX, speed, subtitleDelay, wordAnimation, wordPosition, overlay, following = false, onready, ontimeupdate }: Props = $props();
 
   let playerError = $state("");
   let playing = $state(false);
@@ -88,6 +91,9 @@
     const half = 0.5 / SHORTS_SCALE;
     return `${(0.5 - Math.min(1 - half, Math.max(half, center)) * SHORTS_SCALE) * 100}%`;
   });
+  const textLayout = $derived(overlayPreviewLayout(format === "shorts"));
+  const source = $derived(overlayText(overlay.source));
+  const headline = $derived(headlineParts(overlayText(overlay.headline).toUpperCase()));
   const layout = $derived(subtitlePreviewLayout(subtitleStyle, format === "shorts", customConfig, wordAnimation, wordPosition));
 
   $effect(() => {
@@ -205,8 +211,17 @@
   style:container-type="size"
 >
   <div bind:this={container} class={format === "shorts" ? "absolute inset-y-0 w-[316.05%]" : "absolute inset-0"} style:left={format === "shorts" ? playerLeft : undefined} style:transition={plan ? "left 100ms linear" : undefined}></div>
+  <!-- Same numbers as overlayAss(); outline drawn under the fill like libass. -->
+  {#if source}
+    <span class="pointer-events-none absolute z-10 font-bold whitespace-nowrap text-white [-webkit-text-stroke:0.12em_#000] [paint-order:stroke_fill]" style:font-family="Arial, 'Liberation Sans', sans-serif" style:font-size={textLayout.source.fontSize} style:top={textLayout.source.top} style:right={textLayout.source.right}>{source}</span>
+  {/if}
+  {#if headline.length}
+    <p class="pointer-events-none absolute z-10 text-center leading-tight font-bold text-white [-webkit-text-stroke:0.12em_#000] [paint-order:stroke_fill]" style:font-family="Arial, 'Liberation Sans', sans-serif" style:font-size={textLayout.headline.fontSize} style:top={textLayout.headline.top} style:left={textLayout.headline.side} style:right={textLayout.headline.side}>
+      {#each headline as part, i (i)}<span style:color={part.highlight ? HEADLINE_HIGHLIGHT : undefined}>{part.text}</span>{/each}
+    </p>
+  {/if}
   {#if format === "shorts" && following}
-    <span class="pointer-events-none absolute top-2 right-2 z-10 max-w-[45%] rounded bg-black/70 px-2 py-1 text-right text-[10px] text-white">{plan ? "Framing preview" : "Faces followed in the final clip"}</span>
+    <span class="pointer-events-none absolute bottom-2 right-2 z-10 max-w-[45%] rounded bg-black/70 px-2 py-1 text-right text-[10px] text-white">{plan ? "Framing preview" : "Faces followed in the final clip"}</span>
   {/if}
   {#if subtitleLang !== "none"}
     <SubtitlePreview

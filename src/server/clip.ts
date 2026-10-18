@@ -1,5 +1,6 @@
 import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
+import { hasOverlay, overlayAss } from "$shared/overlay";
 import { srtToAss } from "$shared/subtitle-styles";
 import type { ClipRequest } from "$shared/types";
 import { planCrop, type FaceScan, type FramingStatus } from "$shared/framing";
@@ -30,10 +31,13 @@ export async function processClip(
 
     const hasSubs = req.subtitleLang !== "none" && (await writeSubtitles(workDir, url, req, progress));
 
+    const hasText = hasOverlay(req.overlay);
+    if (hasText) await Bun.write(join(workDir, "overlay.ass"), overlayAss(req.overlay!, req.format === "shorts"));
+
     const cropX = req.format === "shorts" ? await shortsCropX(workDir, req, progress, warn) : null;
     progress("Processing video...");
     await mkdir(join(workDir, "frames"));
-    await run(ffmpegArgs(req, cropX, hasSubs), { timeoutMs: 300_000 + seconds * 4_000, cwd: workDir });
+    await run(ffmpegArgs(req, cropX, hasSubs, hasText), { timeoutMs: 300_000 + seconds * 4_000, cwd: workDir });
     await rename(join(workDir, "frames"), join(config.clipsDir, `${jobId}-frames`));
     await rename(join(workDir, "out.mp4"), join(config.clipsDir, outName));
     return outName;
@@ -78,7 +82,7 @@ export const frameEvery = (req: Segment) => Math.max(1, Math.ceil((req.endTime -
  * The picture is split after crop/scale: one branch gets subtitles and becomes the clip, the other
  * stays clean and is sampled into JPGs for the thumbnail maker (no second encode of the clip).
  */
-export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: boolean): string[] {
+export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: boolean, hasText = false): string[] {
   const speed = req.speed ?? 1;
   const frame: string[] = [];
   // 720x1280, not 1080x1920: a 9:16 crop of 1080p is only 608 px wide, so 1080 wide added ~2.25x
@@ -87,6 +91,8 @@ export function ffmpegArgs(req: ClipRequest, cropX: string | null, hasSubs: bool
   const clip: string[] = [];
   // Relative path (cwd = workDir) avoids ffmpeg filter-graph escaping of absolute paths.
   if (hasSubs) clip.push("ass=subs.ass");
+  // Source credit + headline on top of the subtitles; clip only, thumbnail frames stay clean.
+  if (hasText) clip.push("ass=overlay.ass");
   if (speed !== 1) clip.push(`setpts=PTS/${speed}`);
   // Thumbnails: YouTube's 1280x720 for landscape; Shorts frames are already 720x1280.
   const thumb = [`fps=1/${frameEvery(req)}`, ...(cropX === null ? ["scale=1280:-2"] : [])];

@@ -51,3 +51,10 @@ test("frameEvery keeps a 10 minute clip at <= 120 frames", () => {
   expect(frameEvery({ ...base, endTime: 60 })).toBe(1);
   expect(frameEvery({ ...base, endTime: 600 })).toBe(5);
 });
+
+test("ffmpegArgs: source/headline overlay after subtitles, before speed, clip branch only", () => {
+  const args = ffmpegArgs({ ...base, speed: 2 }, null, true, true);
+  expect(args[args.indexOf("-filter_complex") + 1]).toBe(
+    "[0:v]split=2[clip][thumb];[clip]ass=subs.ass,ass=overlay.ass,setpts=PTS/2[v];[thumb]fps=1/1,scale=1280:-2[t]"
+  );
+});

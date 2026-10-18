@@ -7,6 +7,8 @@ import { run } from "./run";
 interface YtDlpInfo {
   title: string;
   duration: number;
+  uploader_id?: string | null;
+  channel?: string | null;
   chapters?: { title: string; start_time: number; end_time: number }[];
   subtitles?: Record<string, unknown>;
   automatic_captions?: Record<string, unknown>;
@@ -76,6 +78,7 @@ export async function getVideoInfo(videoId: string): Promise<VideoInfo> {
 
   return {
     title: data.title,
+    channel: (data.uploader_id?.startsWith("@") ? data.uploader_id : data.channel) ?? "",
     duration: data.duration,
     chapters,
     hasSubtitles: allLangs.length > 0,

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { WORD_ANIMATIONS, WORD_POSITIONS, type WordAnimation, type WordPosition } from "$shared/subtitle-styles";
+import { OVERLAY_LIMITS } from "$shared/overlay";
 import { CLIP_SPEEDS, TRENDING_CATEGORIES, type TrendingCategory } from "$shared/types";
 
 // These values end up as yt-dlp/ffmpeg arguments and inside ASS files — keep them strict.
@@ -49,6 +50,13 @@ export const clipRequest = z
     customSubtitleConfig: customSubtitleConfig.optional(),
     wordAnimation: z.enum(Object.keys(WORD_ANIMATIONS) as [WordAnimation, ...WordAnimation[]]).default("none"),
     wordPosition: z.enum(Object.keys(WORD_POSITIONS) as [WordPosition, ...WordPosition[]]).default("center"),
+    // Burned in through ASS; overlayAss() strips markup, this keeps it short and on one line.
+    overlay: z
+      .object({
+        source: z.string().max(OVERLAY_LIMITS.source).regex(/^[^\p{Cc}]*$/u).default(""),
+        headline: z.string().max(OVERLAY_LIMITS.headline).regex(/^[^\p{Cc}]*$/u).default(""),
+      })
+      .optional(),
     push: pushSubscription.optional(),
   })
   .refine((r) => r.endTime > r.startTime, "End time must be greater than start time")

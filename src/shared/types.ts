@@ -1,3 +1,4 @@
+import type { ClipOverlay } from "./overlay";
 import type { CustomSubtitleConfig, SubtitleStyle, WordAnimation, WordPosition } from "./subtitle-styles";
 
 export type ClipFormat = "landscape" | "shorts";
@@ -25,6 +26,8 @@ export interface ClipRequest {
   wordAnimation?: WordAnimation;
   /** Where word-by-word captions sit. Optional for older queued jobs (= center). */
   wordPosition?: WordPosition;
+  /** Source credit + headline burned over the clip. Optional for older queued jobs. */
+  overlay?: ClipOverlay;
 }
 
 export type JobStatus = "queued" | "processing" | "done" | "error";
@@ -55,6 +58,8 @@ export interface HeatmapPoint {
 
 export interface VideoInfo {
   title: string;
+  /** Channel handle ("@curhatbang"), else channel name; for the source credit. */
+  channel: string;
   duration: number;
   chapters: Chapter[];
   hasSubtitles: boolean;
