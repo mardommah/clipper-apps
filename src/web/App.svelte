@@ -15,6 +15,7 @@
   import MomentsList from "./components/MomentsList.svelte";
   import OverlayEditor from "./components/OverlayEditor.svelte";
   import MyClips from "./components/MyClips.svelte";
+  import Settings from "./components/Settings.svelte";
   import Spinner from "./components/Spinner.svelte";
   import Steps from "./components/Steps.svelte";
   import TimeRangeSelector from "./components/TimeRangeSelector.svelte";
@@ -34,14 +35,14 @@
   let videoId = $state<string | null>(null);
   let info = $state<VideoInfo | null>(null);
   let loadingInfo = $state(false);
-  let view = $state<"editor" | "clips" | "queue" | "detail">("editor");
+  let view = $state<"editor" | "clips" | "queue" | "detail" | "settings">("editor");
   let sidebarOpen = $state(true);
   let activeClipId = $state<string | null>(null);
   const activeClip = $derived(clips.find((clip) => clip.id === activeClipId));
   const runningClips = $derived(clips.filter((clip) => clip.status === "queued" || clip.status === "processing"));
 
   function openClip(id: string) { activeClipId = id; view = "detail"; window.scrollTo({ top: 0 }); }
-  function navigate(next: "editor" | "clips" | "queue") { view = next; window.scrollTo({ top: 0 }); }
+  function navigate(next: "editor" | "clips" | "queue" | "settings") { view = next; window.scrollTo({ top: 0 }); }
 
   // Back from YouTube's consent screen (/api/youtube/callback): reopen the clip it started from.
   {
@@ -314,6 +315,10 @@
         <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12" /><circle cx="4" cy="6" r="1" /><circle cx="4" cy="12" r="1" /><circle cx="4" cy="18" r="1" /></svg>
         {#if sidebarOpen}<span>Queue</span>{#if runningClips.length}<span class="ml-auto font-mono text-xs">{runningClips.length}</span>{/if}{/if}
       </button>
+      <button onclick={() => navigate("settings")} aria-label="Settings" aria-current={view === "settings" ? "page" : undefined} title={sidebarOpen ? undefined : "Settings"} class:nav-active={view === "settings"} class="nav-item gap-3 {sidebarOpen ? '' : 'justify-center !px-0'}">
+        <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
+        {#if sidebarOpen}<span>Settings</span>{/if}
+      </button>
     </nav>
     {#if sidebarOpen}<div class="mt-10 border-t border-line pt-5">
       <p class="panel-label mb-3 px-2">Recent</p>
@@ -345,6 +350,7 @@
         <button onclick={() => navigate("editor")} aria-current={view === "editor" ? "page" : undefined} class="flex-1 rounded-lg px-2 py-2 text-sm {view === 'editor' ? 'bg-surface-2 font-semibold text-ink' : 'text-ink-3'}">Editor</button>
         <button onclick={() => navigate("clips")} aria-current={view === "clips" || view === "detail" ? "page" : undefined} class="flex-1 rounded-lg px-2 py-2 text-sm {view === 'clips' || view === 'detail' ? 'bg-surface-2 font-semibold text-ink' : 'text-ink-3'}">Clips</button>
         <button onclick={() => navigate("queue")} aria-current={view === "queue" ? "page" : undefined} class="flex-1 rounded-lg px-2 py-2 text-sm {view === 'queue' ? 'bg-surface-2 font-semibold text-ink' : 'text-ink-3'}">Queue{runningClips.length ? ` · ${runningClips.length}` : ""}</button>
+        <button onclick={() => navigate("settings")} aria-current={view === "settings" ? "page" : undefined} class="flex-1 rounded-lg px-2 py-2 text-sm {view === 'settings' ? 'bg-surface-2 font-semibold text-ink' : 'text-ink-3'}">Settings</button>
       </nav>
     </header>
     {#if view === "editor"}
@@ -454,6 +460,8 @@
         {@render buildWarning()}
         {#if view === "detail" && activeClip}
           <ClipDetail clip={activeClip} {youtubeEnabled} {aiEnabled} onback={() => navigate("clips")} onqueue={() => navigate("editor")} />
+        {:else if view === "settings"}
+          <Settings />
         {:else if view === "queue"}
           <div class="mb-6 flex items-center justify-between"><h1 class="text-2xl font-semibold">Queue</h1><span class="font-mono text-xs text-ink-3">{runningClips.length} running</span></div>
           {#if runningClips.length}

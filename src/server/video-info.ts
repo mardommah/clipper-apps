@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Chapter, VideoInfo } from "$shared/types";
@@ -17,6 +18,10 @@ interface YtDlpInfo {
 
 export const youtubeUrl = (videoId: string) => `https://www.youtube.com/watch?v=${videoId}`;
 
+/** yt-dlp argv; every call goes through here so the cookies (when saved) reach all of them. */
+export const ytdlp = (...args: string[]) =>
+  ["yt-dlp", ...(existsSync(config.ytdlpCookies) ? ["--cookies", config.ytdlpCookies] : []), ...args];
+
 /**
  * Metadata + transcript SRTs, cached on disk so /api/viral-moments needs no
  * further YouTube requests.
@@ -26,7 +31,7 @@ export async function getVideoInfo(videoId: string): Promise<VideoInfo> {
   const infoPath = join(subsDir, "info.json");
   await mkdir(subsDir, { recursive: true });
 
-  const stdout = await run(["yt-dlp", "--dump-json", "--skip-download", youtubeUrl(videoId)], {
+  const stdout = await run(ytdlp("--dump-json", "--skip-download", youtubeUrl(videoId)), {
     timeoutMs: 45_000,
   });
   const data: YtDlpInfo = JSON.parse(stdout);
@@ -42,12 +47,12 @@ export async function getVideoInfo(videoId: string): Promise<VideoInfo> {
   if (langs.length > 0) {
     // --load-info-json reuses the metadata above instead of fetching the page again.
     await run(
-      [
-        "yt-dlp", "--load-info-json", infoPath, "--skip-download",
+      ytdlp(
+        "--load-info-json", infoPath, "--skip-download",
         "--write-sub", "--write-auto-sub", "--sub-langs", langs.join(","),
         "--sub-format", "srt", "--convert-subs", "srt",
         "-o", join(subsDir, "%(id)s"),
-      ],
+      ),
       { timeoutMs: 45_000 }
     ).catch((err) => console.warn(`[video-info] subtitles skipped: ${err.message}`));
   }

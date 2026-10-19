@@ -8,7 +8,7 @@ import { planCrop, type FaceScan, type FramingStatus } from "$shared/framing";
 import { autoFrameAvailable, cropX, scanFaces } from "./autoframe";
 import { config } from "./config";
 import { run } from "./run";
-import { youtubeUrl } from "./video-info";
+import { youtubeUrl, ytdlp } from "./video-info";
 
 /**
  * Download segment → (optional) styled subtitles → ffmpeg → clips/<jobId>.mp4.
@@ -59,14 +59,13 @@ async function downloadSegment(workDir: string, req: Segment): Promise<void> {
   // H.264 only: plain [ext=mp4] picks AV1, which the OpenCV wheel can't decode and the i3
   // decodes slowly.
   await run(
-    [
-      "yt-dlp",
+    ytdlp(
       "--download-sections", `*${req.startTime}-${req.endTime}`,
       "-f", "bestvideo[height<=1080][vcodec^=avc1]+bestaudio[ext=m4a]/best[height<=1080][vcodec^=avc1]/best[height<=1080]/best",
       "--merge-output-format", "mp4",
       "-o", "raw.mp4",
       youtubeUrl(req.videoId),
-    ],
+    ),
     { timeoutMs: 180_000 + (req.endTime - req.startTime) * 2_000, cwd: workDir }
   );
 }
@@ -281,14 +280,14 @@ async function writeSubtitles(
   progress("Downloading subtitles...");
   try {
     await run(
-      [
-        "yt-dlp", "--skip-download",
+      ytdlp(
+        "--skip-download",
         "--write-sub", "--write-auto-sub",
         "--sub-lang", req.subtitleLang,
         "--sub-format", "srt", "--convert-subs", "srt",
         "-o", "subs",
         url,
-      ],
+      ),
       { timeoutMs: 30_000, cwd: workDir }
     );
     const srtName = (await readdir(workDir)).find((f) => f.endsWith(".srt"));

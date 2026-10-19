@@ -75,6 +75,7 @@ Each is off until its keys are set; the UI hides it.
 | Trending podcasts | `YOUTUBE_API_KEY` (YouTube Data API v3, restrict the key to that API) |
 | Web Push | `make vapid-keys` writes `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` |
 | Follow faces (Shorts) | `FACE_PYTHON` pointing at a Python with OpenCV |
+| Past YouTube "not a bot" / 429 blocks | No key: upload a cookies.txt of a spare Google account in the app under Settings (stored as `data/youtube-cookies.txt`) |
 | Upload to YouTube | `YOUTUBE_UPLOAD=on` (uses the sign-in OAuth client, see below) |
 
 **Upload to YouTube** posts a finished clip to the signed-in user's own channel, with optional AI title, description and tags (needs an AI provider). Setup in Google Cloud Console, same project as sign-in:

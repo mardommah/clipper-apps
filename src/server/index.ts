@@ -22,6 +22,7 @@ import {
   srtQuery,
   subtitleStyleBody,
   clipPreset,
+  cookiesBody,
   presetQuery,
   MAX_PRESETS,
   trendingQuery,
@@ -34,6 +35,7 @@ import { clipFrames, clipThumbnail, previewFraming } from "./clip";
 import { autoFrameAvailable } from "./autoframe";
 import { accountKey, assertAuthConfig, authApi, requireAuth } from "./auth";
 import { db } from "./db";
+import { cookieStatus, deleteCookies, saveCookies } from "./cookies";
 import { isConnected, startUpload, uploadStatus, youtubeOauth, youtubeUploadEnabled } from "./youtube";
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : "Unknown error");
@@ -72,7 +74,10 @@ const api = new Hono()
     try {
       return c.json(await getVideoInfo(c.req.valid("query").videoId));
     } catch (err) {
-      return c.json({ error: `Failed to get video info: ${errorMessage(err)}` }, 500);
+      const message = errorMessage(err);
+      // Flagged IP: point at the fix instead of only yt-dlp's wording.
+      const hint = /not a bot|HTTP Error 429/.test(message) ? " YouTube is blocking this server: add YouTube cookies in Settings." : "";
+      return c.json({ error: `Failed to get video info: ${message}${hint}` }, 500);
     }
   })
   // Cached SRT from /video-info; viral analysis runs client-side.
@@ -165,6 +170,16 @@ const api = new Hono()
     settings.put.run({ email: accountKey(c), config: JSON.stringify(config), now: Date.now() });
     return c.json({ config });
   })
+  // yt-dlp cookies (Settings). Server-wide; the content never leaves the server, only status.
+  .get("/settings/cookies", async (c) => c.json(await cookieStatus()))
+  .put("/settings/cookies", zValidator("json", cookiesBody, onInvalid), async (c) => {
+    try {
+      return c.json(await saveCookies(c.req.valid("json").text));
+    } catch (err) {
+      return c.json({ error: errorMessage(err) }, 400);
+    }
+  })
+  .delete("/settings/cookies", async (c) => c.json(await deleteCookies()))
   // Saved clip presets, per account; saving under an existing name replaces it.
   .get("/presets", (c) => c.json({ presets: listPresets(accountKey(c)) }))
   .put("/presets", zValidator("json", clipPreset, onInvalid), (c) => {

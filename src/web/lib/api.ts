@@ -3,6 +3,8 @@ import type { CustomSubtitleConfig } from "$shared/subtitle-styles";
 import type { ViralMoment } from "$shared/transcript-analyzer";
 import type { ClipMetadata, ClipPreset, ClipRequest, JobView, TrendingCategory, TrendingVideo, UploadStatus, VideoInfo, YoutubePrivacy } from "$shared/types";
 
+export type CookieStatus = { saved: boolean; count?: number; updatedAt?: number; expiresAt?: number };
+
 export type AiStatus =
   | { status: "pending" }
   | { status: "done"; moments: ViralMoment[]; provider: string; model: string; createdAt: number }
@@ -66,6 +68,17 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ config }),
     }),
+
+  cookies: () => request<CookieStatus>("/api/settings/cookies"),
+
+  saveCookies: (text: string) =>
+    request<CookieStatus>("/api/settings/cookies", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    }),
+
+  deleteCookies: () => request<CookieStatus>("/api/settings/cookies", { method: "DELETE" }),
 
   presets: () => request<{ presets: ClipPreset[] }>("/api/presets"),
 

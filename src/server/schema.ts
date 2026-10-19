@@ -115,6 +115,8 @@ export const framingRequest = z
   .object({ videoId, startTime: z.number().min(0), endTime: z.number().positive() })
   .refine((r) => r.endTime > r.startTime, "End time must be greater than start time")
   .refine((r) => r.endTime - r.startTime <= 600, "Clip duration cannot exceed 10 minutes");
+// cookies.txt upload (Settings); whole-browser exports can be large, 2 MB is plenty for YouTube.
+export const cookiesBody = z.object({ text: z.string().max(2_000_000, "Cookie file too large") });
 export const subtitleStyleBody = z.object({ config: customSubtitleConfig });
 export const srtQuery = z.object({ videoId, lang: lang.default("en") });
 export const jobQuery = z.object({ id: z.uuid() });

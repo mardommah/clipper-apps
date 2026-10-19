@@ -16,6 +16,11 @@ export const config = {
   concurrency: Number(env.CONCURRENCY ?? 1),
   maxQueue: Number(env.MAX_QUEUE ?? 20),
   ffmpegPreset: env.FFMPEG_PRESET ?? "veryfast",
+  // Netscape cookies.txt for yt-dlp, set in Settings (or placed by hand), used when the file exists.
+  // YouTube answers a flagged IP with 429 + "Sign in to confirm you're not a bot"; cookies of a
+  // signed-in (throwaway) account get past it. yt-dlp rewrites the file, so it lives in the data
+  // dir (writable under the systemd sandbox, chmod 700).
+  ytdlpCookies: resolve(env.YTDLP_COOKIES ?? join(dataDir, "youtube-cookies.txt")),
   clipTtlMs: 60 * 60 * 1000,
   // Shorts auto-framing (optional): needs a Python with opencv-python-headless. Off when it can't import cv2.
   autoFrame: {

@@ -12,7 +12,7 @@
 ## Layout
 - `src/shared/` — imported by server AND web via `$shared/*` alias (tsconfig paths + Vite alias)
   - `types.ts` (ClipRequest, JobView, VideoInfo, HeatmapPoint), `subtitle-styles.ts`, `transcript-analyzer.ts`, `moments.ts`, `youtube.ts`
-- `src/server/` — `index.ts` (routes), `config.ts` (all env), `jobs.ts` (queue), `db.ts` (bun:sqlite), `push.ts` (Web Push), `clip.ts`, `video-info.ts`, `run.ts`, `schema.ts`, `auth.ts` (Google sign-in)
+- `src/server/` — `index.ts` (routes), `config.ts` (all env), `cookies.ts` (yt-dlp cookies), `jobs.ts` (queue), `db.ts` (bun:sqlite), `push.ts` (Web Push), `clip.ts`, `video-info.ts`, `run.ts`, `schema.ts`, `auth.ts` (Google sign-in)
 - `src/web/` — `App.svelte` + `components/*.svelte`, `lib/api.ts` (typed fetch), `lib/clips.svelte.ts` ("My clips" store), `public/` (PWA assets + `sw.js`)
 - `scripts/vapid-keys.ts` — writes Web Push keys into `.env`
 - `deploy/` — systemd units (`clipper.service`, `clipper-tunnel.service`)
@@ -76,6 +76,7 @@
   - Stale list served on API error. Cards call `openVideo(id)` (same path as the URL box).
 - Svelte state flow: App.svelte owns state, `bind:` down through FormatSelector → SubtitleStyleSelector → CustomSubtitleEditor (`$bindable` props). `SubtitlePreview.svelte` is the shared preview renderer.
 - **yt-dlp needs deno** (2025+: YouTube JS challenges via `yt_dlp_ejs`; default runtime is deno). Server uses the standalone `yt-dlp_linux` (PyInstaller, bundles ejs) -> it unpacks into `$TMPDIR`, which works because the unit has `PrivateTmp=yes`. Bun must be the `baseline` build on the i3-2120 (no AVX2); `install-deps.sh` picks it. The Makefile prepends `~/.local/bin` to PATH. In `install-deps.sh` never `cmd | grep -q` under `pipefail` (SIGPIPE -> false failure).
+- **yt-dlp cookies / Settings page** (2026-10-19, after "Sign in to confirm you're not a bot" + 429 on the home IP): every yt-dlp argv goes through `ytdlp()` (`video-info.ts`), which adds `--cookies` when `config.ytdlpCookies` (default `data/youtube-cookies.txt`, `YTDLP_COOKIES` overrides) exists. Never call `"yt-dlp"` directly. Set in the web app: `Settings.svelte` (nav item "Settings", `view = "settings"`), `GET/PUT/DELETE /api/settings/cookies` (`server/cookies.ts`, tested). Server-wide, not per account. `parseCookies()` keeps only youtube.com/google.com Netscape lines (incl. `#HttpOnly_`) and requires a sign-in cookie (LOGIN_INFO/SID/...); written tmp + rename, chmod 600; content never returned, only count/mtime/sign-in expiry. `/api/video-info` errors matching "not a bot"/429 append a pointer to Settings. UI tells users: spare account (YouTube may ban it), export from a private window then close it (session rotation kills the cookies).
 - `Bun.serve` `idleTimeout: 120` — video-info waits on yt-dlp up to 45s (default 10s would cut it).
 - Server binds `127.0.0.1` by default; only cloudflared should reach it.
 
