@@ -64,4 +64,5 @@ test("ffmpegArgs: banner = box crop at its ratio, padded, gradient bands over it
   const graph = ffmpegArgs({ ...base, format: "shorts", banner }, "X", false)[8];
   expect(graph).toStartWith("[0:v]crop=ih*1/1:ih:'X':0,scale=720:720,pad=720:1280:0:280[box];gradients=s=720x1280:c0=0x0b3d91:c1=0x05204d:");
   expect(graph).toContain("[box][top]overlay=0:0[boxtop];[boxtop][bottom]overlay=0:1000,split=2[clip][thumb]");
+  expect(graph).not.toContain("speed=");
 });

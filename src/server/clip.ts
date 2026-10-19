@@ -130,7 +130,8 @@ function bannerFrame(banner: Banner, cropX: string): string {
   const colour = (hex: string) => `0x${hex.slice(1)}`;
   return [
     `[0:v]crop=ih*${rw}/${rh}:ih:'${cropX}':0,scale=${box.w}:${box.h},pad=${SHORTS_W}:${SHORTS_H}:0:${box.y}[box]`,
-    `gradients=s=${SHORTS_W}x${SHORTS_H}:c0=${colour(banner.top)}:c1=${colour(banner.bottom)}:x0=0:y0=0:x1=0:y1=${SHORTS_H}:speed=0,trim=end_frame=1,split=2[bgt][bgb]`,
+    // No speed=0: ffmpeg < 7 rejects it (min > 0). One frame at t=0 never rotates anyway.
+    `gradients=s=${SHORTS_W}x${SHORTS_H}:c0=${colour(banner.top)}:c1=${colour(banner.bottom)}:x0=0:y0=0:x1=0:y1=${SHORTS_H},trim=end_frame=1,split=2[bgt][bgb]`,
     `[bgt]crop=${SHORTS_W}:${box.y}:0:0[top]`,
     `[bgb]crop=${SHORTS_W}:${SHORTS_H - below}:0:${below}[bottom]`,
     `[box][top]overlay=0:0[boxtop]`,

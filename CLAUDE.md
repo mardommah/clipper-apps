@@ -127,7 +127,7 @@
 
 ## Banner layout (Shorts, 2026-10-18)
 - `ClipRequest.banner` (`shared/banner.ts`: `{ratio: 16:9|4:3|1:1|4:5, top, bottom}` hex gradient; absent = video fills the frame; ignored for landscape). Video box full width, centred (`bannerBox()`, even sizes), crop width = box ratio (`cropRatio()`), so the face-follow `x` expression (uses `ow`) is unchanged.
-- `bannerFrame()` in `clip.ts`: crop -> scale to box -> `pad` onto 720x1280, then `gradients` (speed=0, `trim=end_frame=1`) cropped into top/bottom bands and `overlay`ed ON the video. Video must stay overlay's MAIN input: with the gradient as main the clip takes its 25 fps. A finished overlay input repeats its last frame. Still one encode; verified 60 fps in = 60 fps out, 720x1280. Thumbnail frames get the banner, not the text.
+- `bannerFrame()` in `clip.ts`: crop -> scale to box -> `pad` onto 720x1280, then `gradients` (`trim=end_frame=1`; NO `speed=0`: ffmpeg 6.1 on prod rejects it, min > 0, dev ffmpeg 9 accepts it so tests missed it, 2026-10-19) cropped into top/bottom bands and `overlay`ed ON the video. Video must stay overlay's MAIN input: with the gradient as main the clip takes its 25 fps. A finished overlay input repeats its last frame. Still one encode; verified 60 fps in = 60 fps out, 720x1280. Thumbnail frames get the banner, not the text.
 - With a banner, texts on `above-video` are bottom-aligned 36 px above the box (lines grow upwards), `below-video` top-aligned under it (`anchorOf()`). Preview: `YouTubePlayer` paints the gradient on the frame and puts the player in an inner box (`16/9 / cropRatio` wide). Controls in `FormatSelector` (Shorts).
 - Needs ffmpeg >= 4.4 (`gradients` filter).
 
